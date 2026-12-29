@@ -64,6 +64,24 @@ it("keeps files as the last line says, for a reader who comes late or was there 
 	}
 });
 
+it("asks a service that has nothing, or is gone, now and then only", async () => {
+	const asked: string[] = [];
+	const real = globalThis.fetch;
+	globalThis.fetch = (...args) => {
+		asked.push(String(args[0]));
+		return real(...args);
+	};
+	try {
+		for (const streams of [open(), new Streams({ url: "http://127.0.0.1:9", token: "test", key })]) {
+			asked.length = 0;
+			await streams.appears("nobody/now", 1000, new AbortController().signal);
+			assert.ok(asked.length <= 3, asked.join("\n"));
+		}
+	} finally {
+		globalThis.fetch = real;
+	}
+});
+
 it("begins a new log when the old one is long, and its readers go on", async () => {
 	const [mine, theirs] = [new Files(open(), "long"), new Files(open(), "long")];
 	await mine.refresh();

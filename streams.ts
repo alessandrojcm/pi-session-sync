@@ -25,6 +25,8 @@ const START = "-1";
 /** A request that never ends is a lost connection; a live read waits longer than the service holds one open. */
 const TIMEOUT_MS = 30_000;
 const LIVE_MS = 90_000;
+/** With a line that rings, asked anyway after this long. */
+const RUNG_MS = 10 * 60_000;
 /** A blob goes in pieces of this size: a service bounds one append. */
 const PIECE = 1024 * 1024;
 const NONCE = 12;
@@ -75,7 +77,7 @@ export class Streams {
 		}
 	}
 
-	/** Waits for something after `from`, a minute or so at most; no items when nothing came. */
+	/** Waits for something after `from`, some minutes at most; no items when nothing came. */
 	async follow<T>(
 		name: string,
 		from: string,
@@ -84,7 +86,7 @@ export class Streams {
 	): Promise<(Page<T> & { readonly cursor?: string | undefined }) | undefined> {
 		if (await this.#bell.up()) {
 			const over = new AbortController();
-			const ends = AbortSignal.any([signal, over.signal, AbortSignal.timeout(LIVE_MS)]);
+			const ends = AbortSignal.any([signal, over.signal, AbortSignal.timeout(RUNG_MS)]);
 			try {
 				// Waited for from before the read: what comes in between rings too.
 				const rung = this.#bell.next(name, ends);
@@ -107,10 +109,28 @@ export class Streams {
 	/** Waits for the log `name`, which isn't there yet, to get its first items; `ms` at most. */
 	async appears(name: string, ms: number, signal: AbortSignal): Promise<void> {
 		const over = AbortSignal.any([signal, AbortSignal.timeout(ms)]);
-		const wait = this.#bell.next(name, over);
-		await this.#bell.up().catch(() => false);
+		// Without a line, the time is waited out.
+		if (!(await this.#bell.up().catch(() => false)))
+			return new Promise((resolve) => {
+				over.addEventListener("abort", () => resolve(), { once: true });
+				if (over.aborted) resolve();
+			});
+		const rung = this.#bell.next(name, over);
 		// Made since it was looked for: there is nothing to wait for.
-		if (!(await this.exists(name, signal).catch(() => false))) await wait;
+		if (!(await this.exists(name, signal).catch(() => false))) await rung;
+	}
+
+	/** Resolves once something came to one of `names`, or the line that says so went down. */
+	async rings(names: readonly string[], signal: AbortSignal): Promise<void> {
+		const over = new AbortController();
+		const ends = AbortSignal.any([signal, over.signal]);
+		await Promise.race(names.map((name) => this.#bell.next(name, ends)));
+		over.abort();
+	}
+
+	/** Equal to an earlier one while nothing came to `names` since; `undefined` when that isn't known. */
+	mark(names: readonly string[]): string | undefined {
+		return this.#bell.mark(names);
 	}
 
 	/** Puts `bytes` in the service as `name`, once: a blob's name is its content's. */

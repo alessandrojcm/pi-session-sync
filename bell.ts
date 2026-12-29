@@ -14,6 +14,9 @@ export class Bell {
 	/** Whether the service ever had such a line. */
 	#has: boolean | undefined;
 	#idle: NodeJS.Timeout | undefined;
+	/** Which line this is, and how often each name rang on it. */
+	#line = 0;
+	#rings = new Map<string, number>();
 
 	constructor(url: string, headers: Record<string, string>) {
 		this.#url = `${url.replace(/^http/, "ws")}/`;
@@ -50,7 +53,18 @@ export class Bell {
 		});
 	}
 
+	/**
+	 * Says the same as before as long as none of `names` rang since, on a line that never went down; `undefined` without
+	 * a line, when nobody knows.
+	 */
+	mark(names: readonly string[]): string | undefined {
+		if (this.#socket === undefined) return undefined;
+		return JSON.stringify([this.#line, names.map((name) => [name, this.#rings.get(name) ?? 0])]);
+	}
+
 	#ring(name?: string): void {
+		if (name === undefined) this.#rings = new Map();
+		else this.#rings.set(name, (this.#rings.get(name) ?? 0) + 1);
 		const names = name === undefined ? [...this.#waiting.keys()] : [name];
 		for (const each of names) for (const done of [...(this.#waiting.get(each) ?? [])]) done();
 	}
@@ -74,8 +88,11 @@ export class Bell {
 			const down = () => {
 				clearTimeout(late);
 				clearInterval(pings);
-				if (this.#socket === socket) this.#socket = undefined;
 				resolve(false);
+				// One that never came up says nothing: ringing then would have everyone ask again at once, and again.
+				if (this.#socket !== socket) return;
+				this.#socket = undefined;
+				this.#line++;
 				this.#ring();
 			};
 			socket.onopen = () => {

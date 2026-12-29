@@ -11,6 +11,9 @@ import type { Streams } from "./streams.ts";
 type File = { readonly text: string } | { readonly blob: string };
 type Line = { readonly path: string; readonly file: File | null };
 
+/** Read again after this long, also when nothing is said to have come. */
+const ANYWAY_MS = 10 * 60_000;
+
 /** How long a first word is waited for at a time. */
 const APPEARS_MS = 5000;
 
@@ -26,6 +29,9 @@ export class Files {
 	#pointer: string | undefined;
 	#offset: string | undefined;
 	#lines = 0;
+	/** What the service's line said at the last read, and when that was. */
+	#mark: string | undefined;
+	#readAt = 0;
 
 	constructor(streams: Streams, device: string) {
 		this.#streams = streams;
@@ -34,6 +40,17 @@ export class Files {
 
 	/** Reads what was published since the last time. */
 	async refresh(signal?: AbortSignal): Promise<void> {
+		// Asked before the read: what comes during it is read the next time.
+		const mark = () => this.#streams.mark([`${this.#device}/logs`, ...(this.#log === undefined ? [] : [this.#log])]);
+		const now = mark();
+		if (now !== undefined && now === this.#mark && Date.now() - this.#readAt < ANYWAY_MS) return;
+		const log = this.#log;
+		await this.#read(signal);
+		this.#mark = log === this.#log ? now : undefined;
+		this.#readAt = Date.now();
+	}
+
+	async #read(signal: AbortSignal | undefined): Promise<void> {
 		const pointers = await this.#streams.read<string>(`${this.#device}/logs`, this.#pointer, signal);
 		// Gone: the service lost everything, or nothing was ever published.
 		if (pointers === undefined) {
@@ -59,6 +76,14 @@ export class Files {
 		if (from === undefined) {
 			await this.#streams.appears(name, APPEARS_MS, signal);
 			return !signal.aborted && this.#streams.exists(name, signal);
+		}
+		// Nothing rang since the last read: waited for without asking, so a service nobody uses can sleep.
+		const names = [`${this.#device}/logs`, name];
+		const rung = this.#streams.rings(names, signal);
+		const now = this.#streams.mark([...new Set(names)]);
+		if (now !== undefined && now === this.#mark) {
+			await rung;
+			return !signal.aborted;
 		}
 		const page = await this.#streams.follow(name, from, undefined, signal);
 		// The log is gone: a new one began.
