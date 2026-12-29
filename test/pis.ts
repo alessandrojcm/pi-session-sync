@@ -1,5 +1,6 @@
 // Two real Pi servers with the plugin, syncing through one stream service by themselves, for tests that only act and wait.
 import { mkdir, writeFile } from "node:fs/promises";
+import { createServer, request, type Server } from "node:http";
 import { join } from "node:path";
 import { DurableStreamTestServer } from "@durable-streams/server";
 import {
@@ -42,6 +43,8 @@ export type Pi = {
 /** The service both reach, as a third party sees it. */
 export let service: DurableStreamTestServer;
 let address: string;
+let line: Server;
+let down = false;
 export const streams = () => ({ url: address, token: "test", key: "a key only the two Pis have" });
 export let mac: Pi;
 export let fly: Pi;
@@ -119,7 +122,7 @@ export async function begin(
 	reaches: "mac" | "fly" = "fly",
 ): Promise<void> {
 	service = new DurableStreamTestServer({ port: 0 });
-	address = await service.start();
+	address = await wire(await service.start());
 	fly = await start("fly", "mac", [ROOT, ...plugins], script, reaches);
 	mac = await start("mac", "fly", [ROOT, ...plugins], script, reaches);
 }
@@ -127,7 +130,36 @@ export async function begin(
 export async function end(): Promise<void> {
 	await fly?.t.close(context);
 	await mac?.t.close(context);
+	line?.closeAllConnections();
+	line?.close();
 	await service?.stop();
+}
+
+/** A line to the service at `to` that a test can cut; its own address. */
+async function wire(to: string): Promise<string> {
+	down = false;
+	line = createServer((asked, answer) => {
+		if (down) return void asked.socket.destroy();
+		const { method, headers, url } = asked;
+		const on = request(`${to}${url}`, { method, headers }, (got) => {
+			answer.writeHead(got.statusCode!, got.headers);
+			got.pipe(answer);
+		});
+		on.on("error", () => answer.destroy());
+		answer.on("close", () => on.destroy());
+		asked.pipe(on);
+	});
+	await new Promise<void>((resolve) => line.listen(0, "127.0.0.1", resolve));
+	return `http://127.0.0.1:${(line.address() as { port: number }).port}`;
+}
+
+/** Cuts both off from the service; what it answers joins them again. */
+export function cutOff(): () => void {
+	down = true;
+	line.closeAllConnections();
+	return () => {
+		down = false;
+	};
 }
 
 export async function restartMac(): Promise<void> {
