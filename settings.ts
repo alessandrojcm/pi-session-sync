@@ -1,0 +1,42 @@
+// How this Pi is set up to sync: `~/.config/pi/session-sync.json`, read when the plugin loads. Without it the plugin
+// does nothing. A file of its own and no thing: two Pis are set up once, by their owner.
+
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
+import { int, isFullPath, obj, opt, type Static, str } from "@earendil-works/pi-roam/v1";
+import { checkValue } from "@earendil-works/pi-roam/v1/server";
+
+/** A Pi's name in the folder: one path segment. */
+const Device = str({ min: 1, max: 40, pattern: "^[a-z0-9][a-z0-9-]*$" });
+
+/**
+ * `device` is this Pi's name in the shared folder and `peer` the other one's; `folder` is the folder's full path on
+ * `machine`, a machine thing of this Pi (left out: the machine it runs on); `peerMachine` is the machine the other Pi
+ * runs on, as a machine thing of this one, so projects on its disk are here too (left out: `machine`); `everyMs`:
+ * between two passes.
+ */
+const Settings = obj({
+	device: Device,
+	peer: Device,
+	folder: str({ min: 1, max: 1000 }),
+	machine: opt(str({ min: 1, max: 200 })),
+	peerMachine: opt(str({ min: 1, max: 200 })),
+	everyMs: opt(int({ min: 100 })),
+});
+export type Settings = Static<typeof Settings>;
+
+/** The settings of the Pi whose user's home is `home`; `undefined` without the file; a wrong one throws. */
+export async function settingsIn(home: string): Promise<Settings | undefined> {
+	const file = join(home, ".config", "pi", "session-sync.json");
+	const text = await readFile(file, "utf8").catch((error: NodeJS.ErrnoException) => {
+		if (error.code === "ENOENT") return undefined;
+		throw error;
+	});
+	if (text === undefined) return undefined;
+	const settings: unknown = JSON.parse(text);
+	const wrong = checkValue(Settings, settings);
+	if (wrong !== undefined) throw new Error(`session-sync: ${file}: ${wrong}`);
+	const { device, peer, folder } = settings as Settings;
+	if (device === peer || !isFullPath(folder)) throw new Error(`session-sync: ${file}: two names and a full path`);
+	return settings as Settings;
+}

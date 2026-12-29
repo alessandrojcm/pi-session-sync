@@ -1,0 +1,17 @@
+{
+	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
+	"name": "alessandrojcm.session-sync",
+	"version": "0.5.0",
+	"requires": [
+		"pi.canvas",
+		"pi.environments",
+		"pi.html-widgets",
+		"pi.markdown-documents",
+		"pi.mcp",
+		"pi.providers",
+		"pi.runner",
+		"pi.sessions"
+	],
+	"title": "Session sync",
+	"description": "Keeps sessions, with their threads and documents, and projects the same on two of your Pis, through a folder on one of your machines."
+}
