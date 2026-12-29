@@ -31,22 +31,12 @@ import {
 	withTicks,
 } from "@earendil-works/pi-roam/v1";
 import { Project } from "@earendil-works/pi-roam/v1/coding";
-import type { MachineId } from "@earendil-works/pi-roam/v1/environments";
 import type { ModelChoice } from "@earendil-works/pi-roam/v1/harness";
 import { SessionModels } from "@earendil-works/pi-roam/v1/providers";
-import {
-	type ExecutionEnv,
-	makeWorkspace,
-	NodeExecutionEnv,
-	ServerRuntime,
-	serveSelections,
-	Things,
-} from "@earendil-works/pi-roam/v1/server";
-import { MachineConnections, reachMachine } from "@earendil-works/pi-roam/v1/server/environments";
+import { makeWorkspace, ServerRuntime, serveSelections, Things } from "@earendil-works/pi-roam/v1/server";
 import { AgentKind, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import { Carried, type Plan } from "./carried.ts";
 import { type Extras, textOf, whole } from "./extras.ts";
-import { SharedFolder } from "./folder.ts";
 import { KINDS, PLACE_KINDS, type SyncedKind } from "./kinds.ts";
 import { JsonFile, Links } from "./links.ts";
 import { Made } from "./made.ts";
@@ -54,8 +44,10 @@ import { GLOBAL, type PlaceLink, Places } from "./places.ts";
 import { sessionSyncPlugin } from "./plugin.ts";
 import { type ProjectLink, Projects } from "./projects.ts";
 import { type Settings, settingsIn } from "./settings.ts";
+import { Shared } from "./shared.ts";
 import { type Known, type PublishedStates, type State, States } from "./states.ts";
 import { activity, replace, snapshot } from "./store-file.ts";
+import { Streams } from "./streams.ts";
 import { Texts } from "./texts.ts";
 import { decide, type Head, type Link, lineage, type Place, type SyncedModel } from "./versions.ts";
 
@@ -69,7 +61,7 @@ const LiveSessions = sessionSyncPlugin.selection("live-sessions", {
 /** Every live project. */
 const LiveProjects = sessionSyncPlugin.selection("live-projects", { kinds: [Project], depth: "everything", sort: [] });
 
-/** Between two passes, and after one that found the folder out of reach (the other machine asleep). */
+/** Between two passes, and after one that found the service out of reach. */
 const EVERY_MS = 10_000;
 const AWAY_MS = 30_000;
 
@@ -80,7 +72,6 @@ export default defineFacet((host) => {
 	serveSelections(host, [LiveSessions, LiveProjects]);
 	contribute(host, sessionSyncPlugin.id("sync"), (self) => {
 		const runtime = self.registry(ServerRuntime);
-		const machines = self.registry(MachineConnections);
 		self.onLive(async (ctx) => {
 			// Not set up on this Pi: nothing to do until its file is there.
 			let found = await settingsIn(runtime.value.home);
@@ -89,16 +80,7 @@ export default defineFacet((host) => {
 				found = await settingsIn(runtime.value.home);
 			}
 			const settings = found;
-			const sync = new Sync(runtime.value, settings, async (context: Context) => {
-				if (settings.machine === undefined) return new NodeExecutionEnv({ cwd: settings.folder });
-				const machine = settings.machine as MachineId;
-				const reached = await runtime.value.host.root(async (root) => {
-					const things = await root.get(Things, {});
-					return reachMachine(things, machines.value, await things.pi({}, root), machine, root);
-				}, context);
-				if (reached === undefined) throw new Error("session-sync: the machine with the shared folder is not here");
-				return reached.env;
-			});
+			const sync = new Sync(runtime.value, settings);
 			let away = false;
 			while (!ctx.abortSignal?.aborted) {
 				try {
@@ -106,25 +88,23 @@ export default defineFacet((host) => {
 					away = false;
 				} catch (error) {
 					if (ctx.abortSignal?.aborted) return;
-					// Said once: a laptop asleep all night is no news.
-					if (!away) reportError("session-sync: the other Pi's folder is out of reach; trying again", error, ctx);
+					// Said once: a laptop offline all night is no news.
+					if (!away) reportError("session-sync: the stream service is out of reach; trying again", error, ctx);
 					away = true;
 				}
-				await sleep(away ? AWAY_MS : (settings.everyMs ?? EVERY_MS), ctx);
+				if (away) await sleep(AWAY_MS, ctx);
+				else await sync.rest(settings.everyMs ?? EVERY_MS, ctx);
 			}
 		});
 	});
 });
-
-/** Reaches the machine the shared folder is on. */
-type Reach = (context: Context) => Promise<ExecutionEnv>;
 
 type Live = { readonly session: SessionId; readonly title: string; readonly parent: WorkspaceId };
 
 class Sync {
 	readonly #runtime: ServerRuntime;
 	readonly #settings: Settings;
-	readonly #reach: Reach;
+	readonly #shared: Shared;
 	readonly #links: Links;
 	readonly #projects: Projects;
 	readonly #carried: Carried;
@@ -141,10 +121,10 @@ class Sync {
 	/** What was last reported of a session, so a failure that stays is said once. */
 	readonly #reported = new Map<string, string>();
 
-	constructor(runtime: ServerRuntime, settings: Settings, reach: Reach) {
+	constructor(runtime: ServerRuntime, settings: Settings) {
 		this.#runtime = runtime;
 		this.#settings = settings;
-		this.#reach = reach;
+		this.#shared = new Shared(new Streams(settings.streams));
 		this.#links = new Links(join(runtime.dataDir, "session-sync.json"));
 		const projects = new JsonFile<ProjectLink>(join(runtime.dataDir, "session-sync-projects.json"));
 		this.#projects = new Projects(runtime, settings, projects);
@@ -160,59 +140,76 @@ class Sync {
 		});
 	}
 
+	/** Until the next pass: `ms` at most, less when the other Pi published something. */
+	async rest(ms: number, context: Context): Promise<void> {
+		const over = new AbortController();
+		const signal = context.abortSignal ?? null;
+		const ends = signal === null ? over.signal : AbortSignal.any([signal, over.signal]);
+		const news = (async () => {
+			// An answer without news only means that the service let go of the request.
+			while (!ends.aborted && !(await this.#shared.news(this.#settings.peer, ends)));
+		})().catch(() => new Promise<void>((resolve) => ends.addEventListener("abort", () => resolve())));
+		try {
+			await Promise.race([sleep(ms, context), news]);
+		} finally {
+			over.abort();
+		}
+	}
+
 	async pass(context: Context): Promise<void> {
-		const { peer, folder: root } = this.#settings;
-		const folder = new SharedFolder(await this.#reach(context), root);
+		const { device, peer } = this.#settings;
+		const shared = this.#shared;
+		await shared.refresh([device, peer], context);
 		this.#release ??= await releaseOf(this.#runtime.worker.entry);
 		await this.#links.load();
 		if (this.#passes++ % TIDY_PASSES === 0)
 			await this.#texts.keep(new Set([...textsOf(this.#links.all()), ...(await this.#places.texts())]));
 		// Who is still there first: what comes back is looked at below as any other.
-		await this.#guard("states", context, () => this.#follow(folder, context));
-		const theirs = new Set(await folder.names(peer, context));
+		await this.#guard("states", context, () => this.#follow(shared, context));
+		const theirs = new Set(shared.names(peer));
 		// Projects first: a session finds its own there.
 		await this.#guard("projects", context, async () => {
 			const rows = await this.#rows(LiveProjects.name, context);
 			await this.#projects.pass(
-				folder,
+				shared,
 				rows.map(({ workspace, title }) => ({ workspace, title })),
 				context,
 			);
 		});
 		const places = new Map([[GLOBAL, await this.#pi(context)], ...this.#projects.places()]);
 		await this.#guard("places", context, () =>
-			this.#places.pass(folder, places, (key, step) => this.#guard(key, context, step), context),
+			this.#places.pass(shared, places, (key, step) => this.#guard(key, context, step), context),
 		);
 		const rows = await this.#rows(LiveSessions.name, context);
 		const live = rows.map(({ workspace, title, parent }) => ({ session: sessionOf(workspace), title, parent }));
 		for (const { session, title, parent } of live) {
 			await this.#guard(session, context, async () => {
 				const name = this.#links.find((link) => link.session === session) ?? (await this.#links.add(session));
-				const head = theirs.has(name) ? await folder.head(peer, name, context) : null;
-				await this.#one(folder, name, { session, title, parent }, head, context);
+				const head = theirs.has(name) ? shared.head(peer, name) : null;
+				await this.#one(shared, name, { session, title, parent }, head, context);
 			});
 		}
 		for (const name of theirs) {
 			// Known: live here (done above), or archived or deleted here (`states.ts` brings it back).
 			if (this.#links.get(name) !== undefined) continue;
 			await this.#guard(name, context, async () => {
-				const head = await folder.head(peer, name, context);
-				// Named by both and shared by neither yet, or a copy of ours the other Pi took under its own folder.
-				if (head !== null && this.#readable(head)) await this.#adopt(folder, name, head, context);
+				const head = shared.head(peer, name);
+				// Named by both and shared by neither yet, or a copy of ours the other Pi took under its own shared.
+				if (head !== null && this.#readable(head)) await this.#adopt(shared, name, head, context);
 			});
 		}
 	}
 
 	/** Archives here what is gone on the other Pi, brings back what lives there again, and says the same of this one's. */
-	async #follow(folder: SharedFolder, context: Context): Promise<void> {
+	async #follow(shared: Shared, context: Context): Promise<void> {
 		const { device, peer } = this.#settings;
 		await this.#states.load();
-		const theirs = await folder.states(peer, context);
+		const theirs = shared.states(peer);
 		const sessions = [...this.#links.entries()].map(
 			([name, { session }]): Known => ({
 				key: `session:${name}`,
 				workspace: session as string as WorkspaceId,
-				retire: () => this.#retire(folder, name, context),
+				retire: () => this.#retire(shared, name, context),
 				forget: () => this.#links.drop(name),
 			}),
 		);
@@ -237,7 +234,7 @@ class Sync {
 		);
 		const mine = this.#states.all();
 		if (JSON.stringify(mine) !== this.#toldStates) {
-			await folder.publishStates(device, mine, context);
+			await shared.publishStates(device, mine, context);
 			this.#toldStates = JSON.stringify(mine);
 		}
 		// Gone on both, and deleted on one: its transcript leaves the folder too.
@@ -245,19 +242,19 @@ class Sync {
 			const [here, there] = [mine[`session:${name}`], theirs[`session:${name}`]];
 			if (link.cleared || here?.alive !== false || there?.alive !== false) continue;
 			if (here.deleted === undefined && there.deleted === undefined) continue;
-			await folder.forget(device, name, context);
+			await shared.forget(device, name, context);
 			await this.#links.set(name, { ...link, cleared: true });
 		}
 	}
 
 	/** Archives a session gone on the other Pi, unless it went on here. */
-	async #retire(folder: SharedFolder, name: string, context: Context): Promise<"done" | "went on" | "wait"> {
+	async #retire(shared: Shared, name: string, context: Context): Promise<"done" | "went on" | "wait"> {
 		const link = this.#links.get(name)!;
 		const session = link.session as SessionId;
 		const now = await activity(this.#file(session));
 		if (now.working || link.doing !== undefined) return "wait";
 		const { device, peer } = this.#settings;
-		const theirs = await folder.head(peer, name, context);
+		const theirs = shared.head(peer, name);
 		const news = now.entry > link.entry;
 		const step = decide({ mine: link.head, news, theirs, device, peer });
 		// The other Pi's last words come here first.
@@ -298,8 +295,8 @@ class Sync {
 	}
 
 	/** One session this Pi has, against what the other Pi published of it. */
-	async #one(folder: SharedFolder, name: string, live: Live, theirs: Head | null, context: Context): Promise<void> {
-		let link = await this.#settled(folder, name, theirs, context);
+	async #one(shared: Shared, name: string, live: Live, theirs: Head | null, context: Context): Promise<void> {
+		let link = await this.#settled(shared, name, theirs, context);
 		if (link.head !== null && theirs?.version === link.head.version) {
 			link = { ...link, ...agreedOn(link.head) };
 			await this.#links.set(name, link);
@@ -322,23 +319,23 @@ class Sync {
 				const changed = held !== textOf(known) && this.#held.get(live.session) === held;
 				this.#held.set(live.session, held);
 				if (link.head.title !== live.title || moved || changed || link.cleared)
-					await this.#publish(folder, name, live, link, context);
+					await this.#publish(shared, name, live, link, context);
 				else await this.#settle(name, live, link, link.head, context);
 				return;
 			}
 			case "publish":
 				// An empty session is no news, and one still moving is published once it stands still.
-				if (now.entry > 0 && still) await this.#publish(folder, name, live, link, context);
+				if (now.entry > 0 && still) await this.#publish(shared, name, live, link, context);
 				return;
 			case "pull":
-				if (this.#readable(theirs!)) await this.#pull(folder, name, live, link, theirs!, context);
+				if (this.#readable(theirs!)) await this.#pull(shared, name, live, link, theirs!, context);
 				return;
 			case "split": {
 				if (!this.#readable(theirs!)) return;
 				// This Pi's version goes on under a name of its own; the next look at the old name brings the other's.
 				await this.#links.rename(name);
 				await this.#retitle(live.session, `${live.title} (${device})`, context);
-				await this.#adopt(folder, name, theirs!, context);
+				await this.#adopt(shared, name, theirs!, context);
 				return;
 			}
 		}
@@ -401,30 +398,30 @@ class Sync {
 	}
 
 	/** The link of `name`, what was under way when this Pi last stopped finished or forgotten. */
-	async #settled(folder: SharedFolder, name: string, theirs: Head | null, context: Context): Promise<Link> {
+	async #settled(shared: Shared, name: string, theirs: Head | null, context: Context): Promise<Link> {
 		const link = this.#links.get(name)!;
 		const { doing, ...before } = link;
 		if (doing === undefined) return link;
 		if (doing.kind === "publish") {
 			// Published if the folder says so; the link only missed it.
-			const there = await folder.head(this.#settings.device, name, context);
+			const there = shared.head(this.#settings.device, name);
 			const done = there?.version === doing.head.version;
 			await this.#links.set(name, done ? { ...before, head: doing.head, entry: doing.entry } : before);
 		} else {
 			// In place if the store is at the other's entry, which it was not when the pull began.
 			const { entry } = await activity(this.#file(link.session as SessionId));
 			if (theirs !== null && entry === doing.head.entry && entry !== link.entry) {
-				const plan = await this.#merging(folder, name, link.session as SessionId, before, doing.head, context);
+				const plan = await this.#merging(shared, name, link.session as SessionId, before, doing.head, context);
 				await this.#carried.register(plan, context);
 				await this.#carried.place(plan, context);
-				await this.#acknowledge(folder, name, before, doing.head, context);
+				await this.#acknowledge(shared, name, before, doing.head, context);
 				await this.#chooseModel(link.session as SessionId, doing.head.model, context);
 			} else await this.#links.set(name, before);
 		}
 		return this.#links.get(name)!;
 	}
 
-	async #publish(folder: SharedFolder, name: string, live: Live, link: Link, context: Context): Promise<void> {
+	async #publish(shared: Shared, name: string, live: Live, link: Link, context: Context): Promise<void> {
 		const { device } = this.#settings;
 		const renamedOnly = link.head !== null && (await activity(this.#file(live.session))).entry === link.entry;
 		const taken = await snapshot(this.#file(live.session), join(this.#runtime.stateDir, "session-sync"));
@@ -449,7 +446,7 @@ class Sync {
 		};
 		const { session } = live;
 		await this.#links.set(name, { ...link, doing: { kind: "publish", head, entry: taken.activity.entry } });
-		await folder.publish(device, name, head, taken.body, this.#texts, context);
+		await shared.publish(device, name, head, taken.body, this.#texts, context);
 		const { agreed, agreedAs } = link;
 		await this.#links.set(name, {
 			session,
@@ -462,18 +459,11 @@ class Sync {
 		});
 	}
 
-	async #pull(
-		folder: SharedFolder,
-		name: string,
-		live: Live,
-		link: Link,
-		head: Head,
-		context: Context,
-	): Promise<void> {
+	async #pull(shared: Shared, name: string, live: Live, link: Link, head: Head, context: Context): Promise<void> {
 		const file = this.#file(live.session);
-		const plan = await this.#merging(folder, name, live.session, link, head, context);
+		const plan = await this.#merging(shared, name, live.session, link, head, context);
 		if (link.head === null || head.entry !== link.head.entry) {
-			const body = await folder.snapshot(name, head, context);
+			const body = await shared.snapshot(name, head, context);
 			const model = await this.#localModel(head.model, context);
 			const runner = await this.#runtime.runner(context);
 			if (runner === undefined) return;
@@ -502,13 +492,13 @@ class Sync {
 		const project = head.project ?? null;
 		const stays = base !== undefined && project === base.project && this.#projectOf(live, link) !== project;
 		const { parent: _parent, ...others } = link;
-		await this.#acknowledge(folder, name, stays ? others : { ...link, parent: live.parent }, head, context);
+		await this.#acknowledge(shared, name, stays ? others : { ...link, parent: live.parent }, head, context);
 	}
 
 	/** Makes a session here for one the other Pi has. */
-	async #adopt(folder: SharedFolder, name: string, head: Head, context: Context): Promise<void> {
+	async #adopt(shared: Shared, name: string, head: Head, context: Context): Promise<void> {
 		// Everything that may fail for a while comes before the session is made.
-		const body = await folder.snapshot(name, head, context);
+		const body = await shared.snapshot(name, head, context);
 		const runner = await this.#runtime.runner(context);
 		if (runner === undefined) return;
 		const model = await this.#localModel(head.model, context);
@@ -531,7 +521,7 @@ class Sync {
 		}, context);
 		// Linked before its history arrives: cut off here, the next pass pulls it into this session, not a second one.
 		await this.#links.set(name, { session, head: null, entry: 0, parent, doing: { kind: "pull", head } });
-		const plan = await this.#merging(folder, name, session, { session, head: null, entry: 0 }, head, context);
+		const plan = await this.#merging(shared, name, session, { session, head: null, entry: 0 }, head, context);
 		await runner.stop(session);
 		try {
 			await replace(this.#file(session), body, head.entry);
@@ -541,12 +531,12 @@ class Sync {
 			runner.retry(session);
 		}
 		await this.#carried.place(plan, context);
-		await this.#acknowledge(folder, name, { session, head: null, entry: 0, parent }, head, context);
+		await this.#acknowledge(shared, name, { session, head: null, entry: 0, parent }, head, context);
 	}
 
 	/** What merges the extras `head` brings into what this Pi has; nothing from an older plugin. */
 	async #merging(
-		folder: SharedFolder,
+		shared: Shared,
 		name: string,
 		session: SessionId,
 		link: Link,
@@ -556,7 +546,7 @@ class Sync {
 		if (head.extras === undefined) return { session, threads: [], things: { base: {}, theirs: {} }, project: null };
 		const theirs = whole(head.extras);
 		for (const { text } of Object.values(theirs.things))
-			await this.#texts.fetch(text, () => folder.text(name, head, text, context));
+			await this.#texts.fetch(text, () => shared.text(this.#settings.peer, name, text, context));
 		const mine = link.head;
 		const known = whole(mine?.extras);
 		// The other Pi went on from this one's version, or both did from the one they agreed on.
@@ -565,9 +555,9 @@ class Sync {
 		return this.#carried.plan(session, { base, now, theirs }, context);
 	}
 
-	/** Both Pis are at `head` now; said in this Pi's own folder, so its older version there misleads nobody. */
-	async #acknowledge(folder: SharedFolder, name: string, link: Link, head: Head, context: Context): Promise<void> {
-		await folder.publish(this.#settings.device, name, head, undefined, this.#texts, context);
+	/** Both Pis are at `head` now; said in this Pi's own shared, so its older version there misleads nobody. */
+	async #acknowledge(shared: Shared, name: string, link: Link, head: Head, context: Context): Promise<void> {
+		await shared.publish(this.#settings.device, name, head, undefined, this.#texts, context);
 		const { session, parent } = link;
 		// Its project and place come at the next pass (`#settle`).
 		await this.#links.set(name, {

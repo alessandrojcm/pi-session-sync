@@ -1,0 +1,135 @@
+// One Pi's published files as a log: each line sets a file or takes it away, the last one counts. Small files are in
+// the line; a big one is a blob of its own beside the log, put there before the line that names it. Only its own Pi
+// writes a log, so nothing is ever written twice at once.
+//
+// A log grows with every line, so its writer begins a new one now and then, with what is there now; `<device>/logs`
+// says which one counts.
+
+import { randomBytes } from "node:crypto";
+import type { Streams } from "./streams.ts";
+
+type File = { readonly text: string } | { readonly blob: string };
+type Line = { readonly path: string; readonly file: File | null };
+
+/** Lines after which a log is written anew, once most of them are superseded. */
+const LONG = 2000;
+
+export class Files {
+	readonly #streams: Streams;
+	readonly #device: string;
+	#files = new Map<string, File>();
+	/** The log read, the pointer's and the log's offsets, and how many lines it has. */
+	#log: string | undefined;
+	#pointer: string | undefined;
+	#offset: string | undefined;
+	#lines = 0;
+
+	constructor(streams: Streams, device: string) {
+		this.#streams = streams;
+		this.#device = device;
+	}
+
+	/** Reads what was published since the last time. */
+	async refresh(signal?: AbortSignal): Promise<void> {
+		const pointers = await this.#streams.read<string>(`${this.#device}/logs`, this.#pointer, signal);
+		// Gone: the service lost everything, or nothing was ever published.
+		if (pointers === undefined) {
+			this.#forget(undefined);
+			this.#pointer = undefined;
+			return;
+		}
+		const newest = pointers.items.at(-1);
+		if (newest !== undefined && newest !== this.#log) this.#forget(newest);
+		this.#pointer = pointers.next;
+		if (this.#log === undefined) return;
+		const page = await this.#streams.read<Line>(this.#log, this.#offset, signal);
+		if (page === undefined) throw new Error(`session-sync: ${this.#device}'s log is missing`);
+		this.#take(page.items);
+		this.#offset = page.next;
+	}
+
+	/** Waits for something newer than what was read, for as long as the service holds a request: whether it came. */
+	async news(signal: AbortSignal): Promise<boolean> {
+		const [name, from] =
+			this.#log === undefined ? [`${this.#device}/logs`, this.#pointer] : [this.#log, this.#offset];
+		// Nothing published yet: there is no stream to wait at.
+		if (from === undefined)
+			return new Promise((resolve) => signal.addEventListener("abort", () => resolve(false), { once: true }));
+		const page = await this.#streams.follow(name, from, undefined, signal);
+		// The log is gone: a new one began.
+		return page === undefined || page.items.length > 0;
+	}
+
+	/** Every path under `folder` (`""`: all). */
+	paths(folder = ""): string[] {
+		return [...this.#files.keys()].filter((path) => path.startsWith(folder));
+	}
+
+	/** A small file's text. */
+	text(path: string): string | undefined {
+		const file = this.#files.get(path);
+		return file !== undefined && "text" in file ? file.text : undefined;
+	}
+
+	/** A big file's bytes. */
+	async bytes(path: string, signal?: AbortSignal): Promise<Uint8Array> {
+		const file = this.#files.get(path);
+		const found = file !== undefined && "blob" in file ? await this.#streams.get(file.blob, signal) : undefined;
+		if (found === undefined) throw new Error(`session-sync: ${this.#device}/${path} is missing`);
+		return found;
+	}
+
+	async putBytes(path: string, bytes: Uint8Array, signal?: AbortSignal): Promise<void> {
+		const blob = `${this.#device}/blobs/${randomBytes(12).toString("hex")}`;
+		await this.#streams.put(blob, bytes, signal);
+		await this.write({ [path]: { blob } }, signal);
+	}
+
+	/** Sets files and takes others away (`null`), in one step. */
+	async write(files: Readonly<Record<string, string | { readonly blob: string } | null>>, signal?: AbortSignal) {
+		const lines: Line[] = [];
+		const unused: string[] = [];
+		for (const [path, file] of Object.entries(files)) {
+			const old = this.#files.get(path);
+			if (file === null && old === undefined) continue;
+			if (typeof file === "string" && old !== undefined && "text" in old && old.text === file) continue;
+			lines.push({ path, file: typeof file === "string" ? { text: file } : file });
+			if (old !== undefined && "blob" in old) unused.push(old.blob);
+		}
+		if (lines.length === 0) return;
+		if (this.#log === undefined || (this.#lines > LONG && this.#lines > 4 * this.#files.size))
+			await this.#begin(signal);
+		await this.#streams.append(this.#log!, lines, signal);
+		this.#take(lines);
+		// After the line that no longer names them: a reader in between finds them missing and asks again.
+		for (const blob of unused) await this.#streams.remove(blob, signal);
+	}
+
+	/** Begins a new log with what is there, and drops the one before. */
+	async #begin(signal?: AbortSignal): Promise<void> {
+		const before = this.#log;
+		const log = `${this.#device}/log-${randomBytes(6).toString("hex")}`;
+		const lines = [...this.#files].map(([path, file]): Line => ({ path, file }));
+		await this.#streams.create(log, signal);
+		await this.#streams.append(log, lines, signal);
+		await this.#streams.append(`${this.#device}/logs`, [log], signal);
+		this.#log = log;
+		this.#offset = undefined;
+		this.#lines = lines.length;
+		if (before !== undefined) await this.#streams.remove(before, signal);
+	}
+
+	#forget(log: string | undefined): void {
+		this.#files = new Map();
+		this.#log = log;
+		this.#offset = undefined;
+		this.#lines = 0;
+	}
+
+	#take(lines: readonly Line[]): void {
+		this.#lines += lines.length;
+		for (const { path, file } of lines)
+			if (file === null) this.#files.delete(path);
+			else this.#files.set(path, file);
+	}
+}

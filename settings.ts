@@ -3,23 +3,26 @@
 
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { int, isFullPath, obj, opt, type Static, str } from "@earendil-works/pi-roam/v1";
+import { int, obj, opt, type Static, str } from "@earendil-works/pi-roam/v1";
 import { checkValue } from "@earendil-works/pi-roam/v1/server";
 
-/** A Pi's name in the folder: one path segment. */
+/** A Pi's name: one path segment of its streams. */
 const Device = str({ min: 1, max: 40, pattern: "^[a-z0-9][a-z0-9-]*$" });
 
 /**
- * `device` is this Pi's name in the shared folder and `peer` the other one's; `folder` is the folder's full path on
- * `machine`, a machine thing of this Pi (left out: the machine it runs on); `peerMachine` is the machine the other Pi
- * runs on, as a machine thing of this one, so projects on its disk are here too (left out: `machine`); `everyMs`:
- * between two passes.
+ * `device` is this Pi's name and `peer` the other one's. `streams` is the service both reach: its address, the token it
+ * lets them in by, and the key everything is encrypted with, which only the two Pis have. `peerMachine` is the machine
+ * the other Pi runs on, as a machine thing of this one, so projects on its disk are here too; `everyMs`: at most this
+ * long between two passes.
  */
 const Settings = obj({
 	device: Device,
 	peer: Device,
-	folder: str({ min: 1, max: 1000 }),
-	machine: opt(str({ min: 1, max: 200 })),
+	streams: obj({
+		url: str({ min: 1, max: 1000, pattern: "^https?://" }),
+		token: str({ min: 1, max: 1000 }),
+		key: str({ min: 20, max: 1000 }),
+	}),
 	peerMachine: opt(str({ min: 1, max: 200 })),
 	everyMs: opt(int({ min: 100 })),
 });
@@ -36,7 +39,7 @@ export async function settingsIn(home: string): Promise<Settings | undefined> {
 	const settings: unknown = JSON.parse(text);
 	const wrong = checkValue(Settings, settings);
 	if (wrong !== undefined) throw new Error(`session-sync: ${file}: ${wrong}`);
-	const { device, peer, folder } = settings as Settings;
-	if (device === peer || !isFullPath(folder)) throw new Error(`session-sync: ${file}: two names and a full path`);
+	const { device, peer } = settings as Settings;
+	if (device === peer) throw new Error(`session-sync: ${file}: the two Pis need two names`);
 	return settings as Settings;
 }

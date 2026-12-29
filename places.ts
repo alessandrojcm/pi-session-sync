@@ -5,10 +5,10 @@
 
 import type { Context, WorkspaceId } from "@earendil-works/pi-roam/v1";
 import { same, textOf } from "./extras.ts";
-import type { SharedFolder } from "./folder.ts";
 import type { JsonFile } from "./links.ts";
 import type { AllMade, Made } from "./made.ts";
 import type { Settings } from "./settings.ts";
+import type { Shared } from "./shared.ts";
 import type { Texts } from "./texts.ts";
 
 /** What this Pi published of a place last, and what it took of the other's. */
@@ -46,16 +46,16 @@ export class Places {
 
 	/** `guard` runs one place's step, a failing one leaving the others theirs. */
 	async pass(
-		folder: SharedFolder,
+		shared: Shared,
 		places: ReadonlyMap<string, WorkspaceId>,
 		guard: (key: string, step: () => Promise<void>) => Promise<void>,
 		context: Context,
 	): Promise<void> {
 		const { device, peer } = this.#settings;
 		await this.#links.load();
-		const theirs = await folder.places(peer, context);
+		const theirs = shared.places(peer);
 		for (const [key, workspace] of places)
-			await guard(`place ${key}`, () => this.#one(folder, key, workspace, theirs[key], context));
+			await guard(`place ${key}`, () => this.#one(shared, key, workspace, theirs[key], context));
 		const mine: Record<string, AllMade> = {};
 		for (const key of places.keys()) {
 			const link = this.#links.get(key);
@@ -63,12 +63,12 @@ export class Places {
 		}
 		const text = textOf(mine);
 		if (text === this.#published) return;
-		await folder.publishPlaces(device, mine, this.#texts, context);
+		await shared.publishPlaces(device, mine, this.#texts, context);
 		this.#published = text;
 	}
 
 	async #one(
-		folder: SharedFolder,
+		shared: Shared,
 		key: string,
 		workspace: WorkspaceId,
 		theirs: AllMade | undefined,
@@ -79,7 +79,7 @@ export class Places {
 		const news = theirs !== undefined && !same(theirs, link.theirs);
 		if (news) {
 			for (const { text } of Object.values(theirs))
-				await this.#texts.fetch(text, () => folder.placeText(peer, text, context));
+				await this.#texts.fetch(text, () => shared.placeText(peer, text, context));
 			const prefer = device < peer ? "mine" : "theirs";
 			await this.#made.take(workspace, { base: link.theirs, theirs, prefer }, context);
 			link = { ...link, theirs };

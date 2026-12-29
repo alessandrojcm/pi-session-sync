@@ -1,6 +1,6 @@
 // Documents, widgets and boards on two real Pis: at Global, in a project and in a session.
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, realpath, rm } from "node:fs/promises";
+import { mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, it } from "node:test";
@@ -16,7 +16,7 @@ import {
 import { McpServerKind } from "@earendil-works/pi-roam/v1/mcp";
 import { makeThing, Things } from "@earendil-works/pi-roam/v1/server";
 import { KINDS, type SyncedKind } from "../kinds.ts";
-import { begin, end, eventually, fly, mac, make, named, type Pi, project, settle, shared, talk } from "./pis.ts";
+import { begin, end, eventually, fly, mac, make, named, type Pi, project, published, settle, talk } from "./pis.ts";
 
 before(() => begin());
 after(end);
@@ -219,7 +219,7 @@ it("carries a session's MCP server by its address, never a program, and none of 
 it("stands still when nothing changes", async () => {
 	await settle();
 	const files = () =>
-		Promise.all(["mac", "fly"].map((device) => readFile(join(shared, device, "places.json"), "utf8")));
+		Promise.all(["mac", "fly"].map((device) => published(device).then((files) => files.text("places.json"))));
 	const before = await files();
 	await settle();
 	assert.deepEqual(await files(), before);

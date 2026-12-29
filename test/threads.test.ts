@@ -1,7 +1,7 @@
 // A project with threads on two real Pis. It needs the Projects plugin with `contexts.ts` (the fork's), whose folder
 // `PROJECTS_PLUGIN` names; without it these cases are skipped.
 import assert from "node:assert/strict";
-import { cp, mkdtemp, readdir, readFile, realpath, rm } from "node:fs/promises";
+import { cp, mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { after, before, it } from "node:test";
@@ -25,7 +25,22 @@ import { AgentConversation, AgentKind } from "@earendil-works/pi-roam/v1/session
 import { callAnswer } from "@earendil-works/pi-roam/v1/testing";
 import { ProjectContexts } from "../project-contexts.ts";
 import type { Head } from "../versions.ts";
-import { as, begin, end, eventually, fly, mac, make, named, type Pi, sessions, settle, shared, talk } from "./pis.ts";
+import {
+	as,
+	begin,
+	end,
+	eventually,
+	fly,
+	mac,
+	make,
+	named,
+	type Pi,
+	published,
+	publishedNames,
+	sessions,
+	settle,
+	talk,
+} from "./pis.ts";
 
 const PROJECTS = process.env.PROJECTS_PLUGIN;
 let base: string;
@@ -287,8 +302,8 @@ it("stands still when nothing changes", { skip }, async () => {
 	const heads = async () =>
 		Promise.all(
 			["mac", "fly"].map(async (device) => {
-				const [name] = (await readdir(join(shared, device))).filter((entry) => /^[0-9a-f]{24}$/.test(entry));
-				return (JSON.parse(await readFile(join(shared, device, name!, "head.json"), "utf8")) as Head).version;
+				const [name] = await publishedNames(device);
+				return (JSON.parse((await published(device)).text(`${name}/head.json`)!) as Head).version;
 			}),
 		);
 	const before = await heads();

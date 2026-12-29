@@ -1,7 +1,7 @@
-// Two real Pi servers with the plugin, syncing through one folder by themselves, for tests that only act and wait.
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+// Two real Pi servers with the plugin, syncing through one stream service by themselves, for tests that only act and wait.
+import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { DurableStreamTestServer } from "@durable-streams/server";
 import {
 	type Ctx,
 	BACKGROUND_CONTEXT as context,
@@ -29,6 +29,8 @@ import {
 	testModelProvider,
 	testServer,
 } from "@earendil-works/pi-roam/v1/testing";
+import { Files } from "../files.ts";
+import { Streams } from "../streams.ts";
 
 export type Pi = {
 	t: TestServer;
@@ -37,7 +39,10 @@ export type Pi = {
 	model: { provider: never; model: never; thinking: "off" };
 };
 
-export let shared: string;
+/** The service both reach, as a third party sees it. */
+export let service: DurableStreamTestServer;
+let address: string;
+export const streams = () => ({ url: address, token: "test", key: "a key only the two Pis have" });
 export let mac: Pi;
 export let fly: Pi;
 
@@ -78,9 +83,9 @@ async function start(
 		JSON.stringify({
 			device,
 			peer,
-			folder: shared,
+			streams: streams(),
 			everyMs: 300,
-			...(device === "fly" ? { machine } : { peerMachine: machine }),
+			...(machine === undefined ? {} : { peerMachine: machine }),
 		}),
 	);
 	return {
@@ -91,6 +96,19 @@ async function start(
 	};
 }
 
+/** What `device` published, as the other Pi reads it. */
+export async function published(device: string): Promise<Files> {
+	const files = new Files(new Streams(streams()), device);
+	await files.refresh();
+	return files;
+}
+
+/** The names of the sessions `device` published. */
+export const publishedNames = async (device: string) =>
+	(await published(device))
+		.paths()
+		.flatMap((path) => (path.endsWith("/head.json") ? [path.slice(0, -"/head.json".length)] : []));
+
 const ROOT = join(import.meta.dirname, "..");
 
 /** Starts both, with `plugins` beside this one; each one's model says `script` first, then numbers its answers. */
@@ -100,16 +118,16 @@ export async function begin(
 	script: readonly string[] = [],
 	reaches: "mac" | "fly" = "fly",
 ): Promise<void> {
-	shared = await mkdtemp(join(tmpdir(), "session-sync-"));
-	// `OLD_PLUGIN`: another version's folder, for fly, to see the two get along.
-	fly = await start("fly", "mac", [process.env.OLD_PLUGIN ?? ROOT, ...plugins], script, reaches);
+	service = new DurableStreamTestServer({ port: 0 });
+	address = await service.start();
+	fly = await start("fly", "mac", [ROOT, ...plugins], script, reaches);
 	mac = await start("mac", "fly", [ROOT, ...plugins], script, reaches);
 }
 
 export async function end(): Promise<void> {
 	await fly?.t.close(context);
 	await mac?.t.close(context);
-	if (shared !== undefined) await rm(shared, { recursive: true, force: true });
+	await service?.stop();
 }
 
 export async function restartMac(): Promise<void> {

@@ -19,9 +19,9 @@ import { Project } from "@earendil-works/pi-roam/v1/coding";
 import { type MachineId, ThisDevice } from "@earendil-works/pi-roam/v1/environments";
 import { makeWorkspace, OneThing, type ServerRuntime, Things } from "@earendil-works/pi-roam/v1/server";
 import { nearestDefaults } from "@earendil-works/pi-roam/v1/server/sessions";
-import type { SharedFolder } from "./folder.ts";
 import type { JsonFile } from "./links.ts";
 import type { Settings } from "./settings.ts";
+import type { Shared } from "./shared.ts";
 import { SpriteMachines } from "./sprite-machines.ts";
 import type { Place, ProjectHead } from "./versions.ts";
 
@@ -53,7 +53,7 @@ export class Projects {
 
 	/** The machine the other Pi runs on, as this one knows it. */
 	get #peerMachine(): string | undefined {
-		return this.#settings.peerMachine ?? this.#settings.machine;
+		return this.#settings.peerMachine;
 	}
 
 	/** The key of the live project `workspace` in the folder; `null` for one that isn't synced, or no project. */
@@ -89,11 +89,11 @@ export class Projects {
 		return this.#links.drop(key);
 	}
 
-	async pass(folder: SharedFolder, live: readonly Local[], context: Context): Promise<void> {
+	async pass(shared: Shared, live: readonly Local[], context: Context): Promise<void> {
 		const { device, peer } = this.#settings;
 		await this.#links.load();
 		this.#live = new Map(live.map((project) => [project.workspace, project]));
-		const theirs = await folder.projects(peer, context);
+		const theirs = shared.projects(peer);
 		const mine: Record<string, ProjectHead> = {};
 		const here = new Map<string, string>();
 		let unknown = false;
@@ -145,7 +145,7 @@ export class Projects {
 		if (unknown) return;
 		const text = JSON.stringify(mine);
 		if (text === this.#published) return;
-		await folder.publishProjects(device, mine, context);
+		await shared.publishProjects(device, mine, context);
 		this.#published = text;
 	}
 

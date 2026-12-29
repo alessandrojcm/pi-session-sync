@@ -1,6 +1,6 @@
 // Archiving, deleting and restoring on one of two real Pis, and what the other one does.
 import assert from "node:assert/strict";
-import { mkdtemp, readdir, realpath, rm } from "node:fs/promises";
+import { mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, it } from "node:test";
@@ -27,9 +27,9 @@ import {
 	named,
 	type Pi,
 	project,
+	publishedNames as published,
 	sessions,
 	settle,
-	shared,
 	talk,
 } from "./pis.ts";
 
@@ -67,8 +67,6 @@ const both = async (name: string) => {
 	await settle();
 	return { onMac, onFly };
 };
-const published = async (device: string) =>
-	(await readdir(join(shared, device))).filter((name) => /^[0-9a-f]{24}$/.test(name));
 
 it("archives on the other Pi what was archived, and restores it there", async () => {
 	const { onMac, onFly } = await both("Attic");
@@ -80,7 +78,7 @@ it("archives on the other Pi what was archived, and restores it there", async ()
 	await heard(fly, onFly, "still here");
 });
 
-it("archives on the other Pi what was deleted, takes it out of the folder, and brings it back when restored", async () => {
+it("archives on the other Pi what was deleted, takes back what was published, and brings it back when restored", async () => {
 	const before = (await published("mac")).length;
 	const { onMac, onFly } = await both("Mistake");
 	await remove(mac, place(onMac));
@@ -89,7 +87,7 @@ it("archives on the other Pi what was deleted, takes it out of the folder, and b
 		await eventually(
 			() => published(device),
 			(names) => names.length === before,
-			`its transcript gone from ${device}'s folder`,
+			`its transcript gone from what ${device} published`,
 		);
 	await settle();
 	assert.equal(await archivedOf(mac, place(onMac)), undefined);
