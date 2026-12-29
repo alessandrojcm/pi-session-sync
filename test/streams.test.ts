@@ -74,7 +74,7 @@ it("asks a service that has nothing, or is gone, now and then only", async () =>
 	try {
 		for (const streams of [open(), new Streams({ url: "http://127.0.0.1:9", token: "test", key })]) {
 			asked.length = 0;
-			await streams.appears("nobody/now", 1000, new AbortController().signal);
+			await streams.appears("nobody/now", 1000, AbortSignal.timeout(2000));
 			assert.ok(asked.length <= 3, asked.join("\n"));
 		}
 	} finally {

@@ -106,11 +106,12 @@ export class Streams {
 		return { ...page, cursor: answer.headers.get("stream-cursor") ?? undefined };
 	}
 
-	/** Waits for the log `name`, which isn't there yet, to get its first items; `ms` at most. */
+	/** Waits for the log `name`, which isn't there yet, to get its first items; `ms` at most without a line that rings. */
 	async appears(name: string, ms: number, signal: AbortSignal): Promise<void> {
-		const over = AbortSignal.any([signal, AbortSignal.timeout(ms)]);
+		const line = await this.#bell.up().catch(() => false);
+		const over = AbortSignal.any([signal, AbortSignal.timeout(line ? RUNG_MS : ms)]);
 		// Without a line, the time is waited out.
-		if (!(await this.#bell.up().catch(() => false)))
+		if (!line)
 			return new Promise((resolve) => {
 				over.addEventListener("abort", () => resolve(), { once: true });
 				if (over.aborted) resolve();
