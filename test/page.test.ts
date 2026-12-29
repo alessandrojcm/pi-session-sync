@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { after, before, it } from "node:test";
 import { BACKGROUND_CONTEXT as context, type SessionId, SIGN_IN_STORAGE } from "@earendil-works/pi-roam/v1";
 import { SignIns } from "@earendil-works/pi-roam/v1/server/sign-in";
-import { BROWSER_SKIP, Browser, DESKTOP } from "@earendil-works/pi-roam/v1/testing";
+import { BROWSER_SKIP, Browser, DESKTOP, PHONE } from "@earendil-works/pi-roam/v1/testing";
 import { begin, end, fly, heard, mac, make, named, type Pi, settle, talk } from "./pis.ts";
 
 const slow = `\u0001call bash ${JSON.stringify({ command: "sleep 6; echo slept" })}`;
@@ -70,6 +70,10 @@ it("shows the turn, keeps what is written for after it, and goes on here", { ski
 	await page.enter();
 	await page.wait(`document.querySelector("[data-session-sync-waiting]")`);
 	await shot("3-waiting");
+	await page.size(PHONE);
+	await page.wait(`document.querySelector("[data-session-sync-waiting]")`);
+	await shot("3-phone");
+	await page.size(DESKTOP);
 	await turn;
 	await page.wait(`document.body.innerText.includes("fly answer 1")`);
 	await page.wait(`!document.querySelector("[data-session-sync-turn]") && document.querySelector("[data-composer]")`);

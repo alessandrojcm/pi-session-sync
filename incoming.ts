@@ -292,7 +292,7 @@ async function lines<T>(
 			failed = false;
 			if (page === undefined) {
 				next = undefined;
-				await rest(AGAIN_MS, signal);
+				await streams.appears(name, AGAIN_MS, signal);
 				continue;
 			}
 			// Taken before it counts as read: what fails to be taken ends the following.

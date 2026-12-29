@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.0]
+
+- A turn on one Pi shows on the other as it goes on: what was said, the answer as it is written, the tools that run.
+- A message sent to a session the other Pi works in waits there, and goes on on the Pi it was sent on once that is done.
+- The two Pis meet at a stream service instead of a folder on one of their machines, so neither has to be awake for the
+  other. Everything is encrypted before it leaves a Pi. The settings change: see "Set up".
+
 ## [0.5.0]
 
 - A session's own MCP servers are synced, those reached at a web address. Each Pi signs in for itself.

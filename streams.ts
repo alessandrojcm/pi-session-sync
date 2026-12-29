@@ -104,6 +104,15 @@ export class Streams {
 		return { ...page, cursor: answer.headers.get("stream-cursor") ?? undefined };
 	}
 
+	/** Waits for the log `name`, which isn't there yet, to get its first items; `ms` at most. */
+	async appears(name: string, ms: number, signal: AbortSignal): Promise<void> {
+		const over = AbortSignal.any([signal, AbortSignal.timeout(ms)]);
+		const wait = this.#bell.next(name, over);
+		await this.#bell.up().catch(() => false);
+		// Made since it was looked for: there is nothing to wait for.
+		if (!(await this.exists(name, signal).catch(() => false))) await wait;
+	}
+
 	/** Puts `bytes` in the service as `name`, once: a blob's name is its content's. */
 	async put(name: string, bytes: Uint8Array, signal?: AbortSignal | undefined): Promise<void> {
 		const type = "application/octet-stream";

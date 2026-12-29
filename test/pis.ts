@@ -35,6 +35,9 @@ import {
 import { Files } from "../files.ts";
 import { Streams } from "../streams.ts";
 
+/** A copy of the test model provider whose models write slowly, to see an answer grow. */
+const SLOW = process.env.SLOW_MODEL;
+
 export type Pi = {
 	t: TestServer;
 	owner: PagePerson;
@@ -61,7 +64,14 @@ async function start(
 	script: readonly string[],
 	reaches: string,
 ): Promise<Pi> {
-	const t = await testServer({ plugins: [TEST_MODEL_PROVIDER, ...plugins], idleMs: 2000 }, context);
+	const t = await testServer(
+		{
+			plugins: [...(SLOW === undefined ? [TEST_MODEL_PROVIDER] : []), ...plugins],
+			...(SLOW === undefined ? {} : { shipped: [SLOW] }),
+			idleMs: 2000,
+		},
+		context,
+	);
 	const owner = await ownerOf(t, context);
 	const root = await t.host.root(async (ctx) => (await ctx.get(Things, {})).pi({}, ctx), context);
 	const answers = Array.from({ length: 20 }, (_, i) => `${device} answer ${i + 1}`);
@@ -92,7 +102,7 @@ async function start(
 			device,
 			peer,
 			streams: streams(),
-			everyMs: 300,
+			everyMs: Number(process.env.EVERY_MS ?? 300),
 			...(machine === undefined ? {} : { peerMachine: machine }),
 		}),
 	);

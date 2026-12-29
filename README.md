@@ -1,10 +1,16 @@
 # Session sync
 
-Keeps every session the same on two of your Pis, through a folder on one of your machines.
+Keeps every session the same on two of your Pis, as it happens.
 
-Every 10 seconds each Pi compares its live sessions with what the other one published. News is sent once no agent works
-in the session, and taken once none works in it here. Nothing has to be opened or pressed.
+Each Pi sends what it saves to a small stream service both reach, and follows what the other one sends. Nothing has to
+be opened or pressed, and neither Pi has to be awake for the other: one that slept takes what it missed.
 
+- **A turn on the other Pi** shows in the session as it goes on, about a second behind: what was said, the answer as it
+  is written, and the tools that run.
+- **A message sent meanwhile** waits in the session. Once the other Pi is done, its turn becomes part of the session here
+  and the message goes to the agent of the Pi it was sent on. It takes no files.
+- **The other Pi gone in the middle** (asleep, offline): the session says so after half a minute, and the message waits.
+  "Continue here" goes on from the last finished turn; both versions stay.
 - **Sessions:** the whole history, the title, the project it is in and the model (through an account of the same type on
   this Pi). A copy starts Private; outside a project, in a scratch folder.
 - **Projects:** those on a Fly Sprite, or on a machine both Pis reach. Files are never copied: both Pis work in the same
@@ -21,43 +27,54 @@ in the session, and taken once none works in it here. Nothing has to be opened o
   (`benv.projects`, the fork with `contexts.ts`, on both Pis). What names a machine only one Pi reaches stays there.
 - **MCP servers:** those added in a session or a project with threads and reached at a web address. Each Pi signs in for
   itself. A server that is a program, one from above, and which of those from above are switched off, stay each Pi's own.
-  An address is kept in the shared folder as it is, a key in it too.
+  An address goes with it as it is, a key in it too.
 - **Archiving and deleting:** a session or project archived or deleted on one Pi is archived on the other, and restoring
   it there brings it back on both. One that went on there since stays, and comes back. A deleted session's transcript
-  leaves the shared folder; the other Pi's archive keeps its own until it is deleted there. A document, widget or board
+  leaves the service; the other Pi's archive keeps its own until it is deleted there. A document, widget or board
   deleted on one Pi is deleted on the other, unless it was changed there since: then it comes back. What was gone before
   version 0.3.0 stays as it is.
-- A session is synced only while none of its agents works, its threads included.
+- A finished turn is taken over once none of the session's agents works, its threads included.
 - **Not synced:** projects on a disk only one Pi reaches (their sessions are, at Global; "Set up" says how to reach it), other files, logins, plugins
   and skills.
 - **Both went on at once:** both versions stay, on both Pis, one of them titled `<title> (<device>)`.
-- Both Pis must run the same Pi Roam release: until they do, what the other one wrote waits. One with an older version of
-  this plugin still syncs the sessions, without their threads, documents and projects.
+- Both Pis must run the same Pi Roam release and this version of the plugin: until they do, what the other one wrote
+  waits.
 
 ## Set up
 
-`~/.config/pi/session-sync.json` on each Pi; without it the plugin does nothing:
+The service first, once: `service/` is a Cloudflare Worker with one Durable Object (`npx wrangler deploy` there, then
+`npx wrangler secret put TOKEN`). It speaks the part of the [Durable Streams protocol](https://durablestreams.com) the
+plugin uses, and rings over a WebSocket instead of long polls, so it sleeps while nothing happens.
+
+Then `~/.config/pi/session-sync.json` on each Pi, for its user alone (0600); without it the plugin does nothing:
 
 ```json
-{ "device": "mac", "peer": "fly", "folder": "/Users/me/.pi-roam-sync" }
+{
+  "device": "mac",
+  "peer": "fly",
+  "streams": { "url": "https://pi-session-sync.example.workers.dev", "token": "...", "key": "..." }
+}
 ```
 
-On the Pi that reaches the folder over another machine, `"machine"` is that machine's thing id. The folder must exist.
-`"peerMachine"` is the thing id of the machine the other Pi itself runs on (left out: `"machine"`): with it, projects on
-that Pi's own disk are here too.
-It holds whole transcripts: keep it private (0700).
+`token` is the service's; `key` is any long random text, the same on both Pis and nowhere else. Who has both reads every
+session. `"peerMachine"` is the thing id of the machine the other Pi itself runs on: with it, projects on that Pi's own
+disk are here too.
 
 `sprite-machines.ts` is a copy of the Sprites plugin's `machines.ts`, and `project-contexts.ts` one of the Projects fork's
-`contexts.ts`: change both together. `PROJECTS_PLUGIN=<the fork's folder> npm test` runs the cases with threads too, and
-`OLD_PLUGIN=<a folder>` puts another version on one of the two Pis.
+`contexts.ts`: change both together. `PROJECTS_PLUGIN=<the fork's folder> npm test` runs the cases with threads too.
 
 ## How it is safe
 
-- Each Pi writes only its own folder (`<folder>/<device>/`), and every version names the ones it came from, so a split is
+- Each Pi writes only its own streams (`<device>/...`), and every version names the ones it came from, so a split is
   seen and never overwritten (`versions.ts`).
 - A session's store is replaced only with its worker stopped, after the copy was checked; the one it replaces stays beside
   it as `before-sync.sqlite`, until the next one.
-- It reads three of Pi Roam's own tables and replaces store files, which is no public API: run the tests before updating
+- The service holds nothing it can read: everything is encrypted (AES-256-GCM) for the stream it is in (`streams.ts`).
+- The other Pi's turn is written into a copy apart from the session (`incoming.ts`), so its unfinished work is never
+  taken up here.
+- It turns on the change log of each session's store that worked (`outbox`), which Pi's own backup would use too: don't
+  turn that on beside this plugin.
+- It reads some of Pi Roam's own tables and replaces store files, which is no public API: run the tests before updating
   Pi Roam (`npm test`).
 
 What each session, project and place last shared, and what is still there, is in the `session-sync*.json` files in the

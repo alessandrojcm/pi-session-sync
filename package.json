@@ -1,7 +1,7 @@
 {
 	"name": "alessandrojcm-session-sync",
-	"version": "0.5.0",
-	"description": "Keeps sessions, with their threads and documents, and projects the same on two of your Pis, through a folder on one of your machines.",
+	"version": "0.6.0",
+	"description": "Keeps sessions, with their threads and documents, and projects the same on two of your Pis, as they happen.",
 	"keywords": [
 		"pi-roam-plugin"
 	],

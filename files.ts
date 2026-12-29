@@ -11,6 +11,9 @@ import type { Streams } from "./streams.ts";
 type File = { readonly text: string } | { readonly blob: string };
 type Line = { readonly path: string; readonly file: File | null };
 
+/** How long a first word is waited for at a time. */
+const APPEARS_MS = 5000;
+
 /** Lines after which a log is written anew, once most of them are superseded. */
 const LONG = 2000;
 
@@ -52,9 +55,11 @@ export class Files {
 	async news(signal: AbortSignal): Promise<boolean> {
 		const [name, from] =
 			this.#log === undefined ? [`${this.#device}/logs`, this.#pointer] : [this.#log, this.#offset];
-		// Nothing published yet: there is no stream to wait at.
-		if (from === undefined)
-			return new Promise((resolve) => signal.addEventListener("abort", () => resolve(false), { once: true }));
+		// Nothing published yet.
+		if (from === undefined) {
+			await this.#streams.appears(name, APPEARS_MS, signal);
+			return !signal.aborted && this.#streams.exists(name, signal);
+		}
 		const page = await this.#streams.follow(name, from, undefined, signal);
 		// The log is gone: a new one began.
 		return page === undefined || page.items.length > 0;
