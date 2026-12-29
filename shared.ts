@@ -15,6 +15,7 @@ const PROJECTS = "projects.json";
 const PLACES = "places.json";
 const PLACE_TEXTS = "places";
 const STATES = "states.json";
+const SESSIONS = "sessions.json";
 const HEAD = "head.json";
 
 /** A text longer than this is a blob of its own, no line in the log. */
@@ -49,6 +50,15 @@ export class Shared {
 	/** What `device` published of `name`; `null` for nothing. */
 	head(device: string, name: string): Head | null {
 		return this.#json<Head | null>(device, `${name}/${HEAD}`, null);
+	}
+
+	/** Which session of `device` each name is, on that Pi. */
+	sessions(device: string): Record<string, string> {
+		return this.#json(device, SESSIONS, {});
+	}
+
+	publishSessions(device: string, sessions: Record<string, string>, context: Context): Promise<void> {
+		return this.#of(device).write({ [SESSIONS]: JSON.stringify(sessions) }, context.abortSignal);
 	}
 
 	/** The projects `device` published, by key. */

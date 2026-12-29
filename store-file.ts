@@ -9,6 +9,9 @@ import { DatabaseSync } from "node:sqlite";
 import { promisify } from "node:util";
 import { gunzip, gzip } from "node:zlib";
 
+/** Where a session's worker keeps what it sent, beside the store. */
+export const SENT = "session-sync";
+
 const ENTRIES = '"pi.harness.durable:entries"';
 const TASKS = '"pi.harness.durable:tasks"';
 const SUBMISSIONS = '"pi.harness.durable:submissions"';
@@ -92,6 +95,8 @@ export async function replace(file: string, body: Uint8Array, entry: number): Pr
 	// A log left beside the new file would be replayed into it.
 	for (const suffix of ["-wal", "-shm"]) await rm(`${file}${suffix}`, { force: true });
 	await rename(incoming, file);
+	// The stream its changes went to is the old store's (`outgoing.ts`).
+	await rm(join(directory, SENT), { recursive: true, force: true });
 }
 
 async function exists(file: string): Promise<boolean> {

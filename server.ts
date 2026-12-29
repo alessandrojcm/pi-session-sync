@@ -34,15 +34,17 @@ import { Project } from "@earendil-works/pi-roam/v1/coding";
 import type { ModelChoice } from "@earendil-works/pi-roam/v1/harness";
 import { SessionModels } from "@earendil-works/pi-roam/v1/providers";
 import { makeWorkspace, ServerRuntime, serveSelections, Things } from "@earendil-works/pi-roam/v1/server";
-import { AgentKind, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
+import { AgentKind, SessionControl, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import { Carried, type Plan } from "./carried.ts";
 import { type Extras, textOf, whole } from "./extras.ts";
+import { Incoming } from "./incoming.ts";
 import { KINDS, PLACE_KINDS, type SyncedKind } from "./kinds.ts";
 import { JsonFile, Links } from "./links.ts";
 import { Made } from "./made.ts";
 import { GLOBAL, type PlaceLink, Places } from "./places.ts";
 import { sessionSyncPlugin } from "./plugin.ts";
 import { type ProjectLink, Projects } from "./projects.ts";
+import { serveOtherPi, serveOutgoing } from "./served.ts";
 import { type Settings, settingsIn } from "./settings.ts";
 import { Shared } from "./shared.ts";
 import { type Known, type PublishedStates, type State, States } from "./states.ts";
@@ -50,6 +52,7 @@ import { activity, replace, snapshot } from "./store-file.ts";
 import { Streams } from "./streams.ts";
 import { Texts } from "./texts.ts";
 import { decide, type Head, type Link, lineage, type Place, type SyncedModel } from "./versions.ts";
+import { Desk, type Kept } from "./waiting.ts";
 
 /** Every live session: archived ones are left alone. */
 const LiveSessions = sessionSyncPlugin.selection("live-sessions", {
@@ -69,7 +72,10 @@ const AWAY_MS = 30_000;
 const TIDY_PASSES = 1000;
 
 export default defineFacet((host) => {
+	const desk = new Desk();
 	serveSelections(host, [LiveSessions, LiveProjects]);
+	serveOutgoing(host, desk);
+	serveOtherPi(host, desk);
 	contribute(host, sessionSyncPlugin.id("sync"), (self) => {
 		const runtime = self.registry(ServerRuntime);
 		self.onLive(async (ctx) => {
@@ -80,7 +86,12 @@ export default defineFacet((host) => {
 				found = await settingsIn(runtime.value.home);
 			}
 			const settings = found;
-			const sync = new Sync(runtime.value, settings);
+			const sync = new Sync(runtime.value, settings, desk);
+			await sync.open();
+			void sync.incoming.run(ctx).catch((error) => {
+				if (!ctx.abortSignal?.aborted)
+					reportError("session-sync: the other Pi's turns can't be followed", error, ctx);
+			});
 			let away = false;
 			while (!ctx.abortSignal?.aborted) {
 				try {
@@ -121,15 +132,33 @@ class Sync {
 	/** What was last reported of a session, so a failure that stays is said once. */
 	readonly #reported = new Map<string, string>();
 
-	constructor(runtime: ServerRuntime, settings: Settings) {
+	/** Sessions whose turn just ended here: published at once. */
+	readonly #ended = new Set<string>();
+	readonly #desk: Desk;
+	/** The other Pi's turns. */
+	readonly incoming: Incoming;
+	#wake: () => void = () => {};
+	#woken = false;
+
+	constructor(runtime: ServerRuntime, settings: Settings, desk: Desk) {
+		this.#desk = desk;
 		this.#runtime = runtime;
 		this.#settings = settings;
-		this.#shared = new Shared(new Streams(settings.streams));
+		const streams = new Streams(settings.streams);
+		this.#shared = new Shared(streams);
 		this.#links = new Links(join(runtime.dataDir, "session-sync.json"));
 		const projects = new JsonFile<ProjectLink>(join(runtime.dataDir, "session-sync-projects.json"));
 		this.#projects = new Projects(runtime, settings, projects);
 		this.#texts = new Texts(join(runtime.dataDir, "session-sync-texts"));
 		const made = (kinds: readonly SyncedKind[]) => new Made(runtime, settings.device, this.#texts, kinds);
+		this.incoming = new Incoming({
+			streams,
+			peer: settings.peer,
+			folder: join(runtime.dataDir, "session-sync-turns"),
+			here: (theirs) => this.#hereOf(theirs),
+			changed: (session, turn) => desk.turn(session, turn),
+			ended: () => this.wake(),
+		});
 		const file = <T>(name: string) => new JsonFile<T>(join(runtime.dataDir, name));
 		this.#places = new Places(settings, made(PLACE_KINDS), this.#texts, file<PlaceLink>("session-sync-places.json"));
 		this.#states = new States(runtime, file<State>("session-sync-states.json"));
@@ -138,6 +167,50 @@ class Sync {
 			shared: (model, context) => this.#sharedModel(model, context),
 			local: (model, context) => this.#localModel(model, context),
 		});
+	}
+
+	/** Ready to follow the other Pi, and to be asked by pages. */
+	async open(): Promise<void> {
+		await this.#links.load();
+		await this.#desk.open(new JsonFile<Kept>(join(this.#runtime.dataDir, "session-sync-waiting.json")), {
+			device: this.#settings.device,
+			...this.#settings.streams,
+		});
+		this.#desk.wake = () => this.wake();
+		this.#desk.goOn = (session) => this.incoming.dismiss(session);
+		this.#desk.ended = (session) => {
+			this.#ended.add(session);
+			this.wake();
+		};
+	}
+
+	/** Lets the next pass begin now. */
+	wake(): void {
+		this.#woken = true;
+		this.#wake();
+	}
+
+	/** This Pi's session for `theirs` of the other Pi. */
+	#hereOf(theirs: string) {
+		const name = Object.entries(this.#shared.sessions(this.#settings.peer)).find(([, id]) => id === theirs)?.[0];
+		const link = name === undefined ? undefined : this.#links.get(name);
+		if (link === undefined) return undefined;
+		return { session: link.session, file: this.#file(link.session as SessionId) };
+	}
+
+	/** Says what waited here for the other Pi's turn, where that turn is over and its news arrived. */
+	async #say(context: Context): Promise<void> {
+		for (const [session, messages] of this.#desk.waiting()) {
+			if (this.incoming.busy(session)) continue;
+			for (const [id, { text, person, name }] of messages) {
+				await this.#runtime.host.root(async (root) => {
+					const control = await root.get(SessionControl, { session: session as SessionId });
+					const author = { kind: "person", person, name } as const;
+					await control.send({ text, author, requestId: `session-sync:${id}`, whenBusy: "followUp" }, root);
+				}, context);
+				await this.#desk.drop(session, id);
+			}
+		}
 	}
 
 	/** Until the next pass: `ms` at most, less when the other Pi published something. */
@@ -150,7 +223,11 @@ class Sync {
 			while (!ends.aborted && !(await this.#shared.news(this.#settings.peer, ends)));
 		})().catch(() => new Promise<void>((resolve) => ends.addEventListener("abort", () => resolve())));
 		try {
-			await Promise.race([sleep(ms, context), news]);
+			const woken = new Promise<void>((resolve) => {
+				this.#wake = resolve;
+				if (this.#woken) resolve();
+			});
+			await Promise.race([sleep(ms, context), news, woken]);
 		} finally {
 			over.abort();
 		}
@@ -159,6 +236,7 @@ class Sync {
 	async pass(context: Context): Promise<void> {
 		const { device, peer } = this.#settings;
 		const shared = this.#shared;
+		this.#woken = false;
 		await shared.refresh([device, peer], context);
 		this.#release ??= await releaseOf(this.#runtime.worker.entry);
 		await this.#links.load();
@@ -189,6 +267,8 @@ class Sync {
 				await this.#one(shared, name, { session, title, parent }, head, context);
 			});
 		}
+		const sessions = Object.fromEntries([...this.#links.entries()].map(([name, { session }]) => [name, session]));
+		await shared.publishSessions(device, sessions, context);
 		for (const name of theirs) {
 			// Known: live here (done above), or archived or deleted here (`states.ts` brings it back).
 			if (this.#links.get(name) !== undefined) continue;
@@ -198,6 +278,8 @@ class Sync {
 				if (head !== null && this.#readable(head)) await this.#adopt(shared, name, head, context);
 			});
 		}
+		await this.incoming.refresh();
+		await this.#guard("waiting messages", context, () => this.#say(context));
 	}
 
 	/** Archives here what is gone on the other Pi, brings back what lives there again, and says the same of this one's. */
@@ -302,9 +384,10 @@ class Sync {
 			await this.#links.set(name, link);
 		}
 		const now = await activity(this.#file(live.session));
-		const still = this.#seen.get(live.session) === now.entry;
+		const still = this.#seen.get(live.session) === now.entry || this.#ended.has(live.session);
 		this.#seen.set(live.session, now.entry);
 		if (now.working) return;
+		this.#ended.delete(live.session);
 		const news = now.entry > link.entry;
 		const { device, peer } = this.#settings;
 		const step = decide({ mine: link.head, news, theirs, device, peer });
@@ -463,7 +546,9 @@ class Sync {
 		const file = this.#file(live.session);
 		const plan = await this.#merging(shared, name, live.session, link, head, context);
 		if (link.head === null || head.entry !== link.head.entry) {
-			const body = await shared.snapshot(name, head, context);
+			// Its turn was followed as it happened: all of it is here.
+			const body =
+				(await this.incoming.body(live.session, head.entry)) ?? (await shared.snapshot(name, head, context));
 			const model = await this.#localModel(head.model, context);
 			const runner = await this.#runtime.runner(context);
 			if (runner === undefined) return;

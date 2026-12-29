@@ -41,12 +41,16 @@ export class Streams {
 	}
 
 	/** Makes the log `name` if it isn't there. */
-	async create(name: string, signal?: AbortSignal): Promise<void> {
+	async create(name: string, signal?: AbortSignal | undefined): Promise<void> {
 		await this.#ask("PUT", name, { type: "application/json", ok: [200, 201], signal });
 	}
 
+	async exists(name: string, signal?: AbortSignal | undefined): Promise<boolean> {
+		return (await this.#ask("HEAD", name, { ok: [200, 404, 410], signal })).status === 200;
+	}
+
 	/** Appends `items` to the log `name`, all or none; made when it isn't there. */
-	async append(name: string, items: readonly unknown[], signal?: AbortSignal): Promise<void> {
+	async append(name: string, items: readonly unknown[], signal?: AbortSignal | undefined): Promise<void> {
 		if (items.length === 0) return;
 		const body = JSON.stringify(await Promise.all(items.map((item) => this.#seal(name, item))));
 		const send = (ok: number[]) => this.#ask("POST", name, { type: "application/json", body, ok, signal });
@@ -56,7 +60,7 @@ export class Streams {
 	}
 
 	/** What the log `name` has after `from`; `undefined` where there is no such log. */
-	async read<T>(name: string, from: string = START, signal?: AbortSignal): Promise<Page<T> | undefined> {
+	async read<T>(name: string, from: string = START, signal?: AbortSignal | undefined): Promise<Page<T> | undefined> {
 		const items: T[] = [];
 		for (let next = from; ; ) {
 			const answer = await this.#ask("GET", name, { query: { offset: next }, ok: [200, 404, 410], signal });
@@ -78,7 +82,7 @@ export class Streams {
 	}
 
 	/** Puts `bytes` in the service as `name`, once: a blob's name is its content's. */
-	async put(name: string, bytes: Uint8Array, signal?: AbortSignal): Promise<void> {
+	async put(name: string, bytes: Uint8Array, signal?: AbortSignal | undefined): Promise<void> {
 		const type = "application/octet-stream";
 		// A blob cut off by a crash is there in part: made anew.
 		await this.remove(name, signal);
@@ -88,7 +92,7 @@ export class Streams {
 			await this.#ask("POST", name, { type, body: sealed.subarray(at, at + PIECE), ok: [200, 204], signal });
 	}
 
-	async get(name: string, signal?: AbortSignal): Promise<Uint8Array | undefined> {
+	async get(name: string, signal?: AbortSignal | undefined): Promise<Uint8Array | undefined> {
 		const pieces: Uint8Array[] = [];
 		for (let next = START; ; ) {
 			const answer = await this.#ask("GET", name, { query: { offset: next }, ok: [200, 404, 410], signal });
@@ -101,7 +105,7 @@ export class Streams {
 		}
 	}
 
-	async remove(name: string, signal?: AbortSignal): Promise<void> {
+	async remove(name: string, signal?: AbortSignal | undefined): Promise<void> {
 		await this.#ask("DELETE", name, { ok: [200, 204, 404, 410], signal });
 	}
 
