@@ -2,9 +2,8 @@
 // the sync (`server.ts`), read by whoever has the session open (`OtherPi`).
 
 import type { PersonId } from "@earendil-works/pi-roam/v1";
-import type { Waiting } from "./contract.ts";
+import type { Turn, Waiting } from "./contract.ts";
 import type { JsonFile } from "./links.ts";
-import type { Turn } from "./turn.ts";
 
 /** A waiting message as it is kept: where it goes, who said it, and when. */
 export type Kept = {

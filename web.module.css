@@ -1,0 +1,55 @@
+/* The other Pi's turn, above the composer: in the conversation's column, scrolling by itself when it is long. */
+
+.turn {
+	display: flex;
+	flex-direction: column;
+	gap: var(--semantic-dimension-space-gap-large);
+	max-block-size: 50vh;
+	overflow-y: auto;
+	overflow-wrap: anywhere;
+	padding-block: var(--semantic-dimension-space-padding-large);
+}
+
+.tool {
+	display: flex;
+	gap: var(--semantic-dimension-space-gap-small);
+	color: var(--semantic-color-text-secondary);
+	font: var(--semantic-typography-ui-secondary);
+}
+
+.tool > :last-child {
+	min-inline-size: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.failed {
+	color: var(--semantic-color-text-negative);
+}
+
+.state {
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: var(--semantic-dimension-space-gap-small);
+	padding-block-end: var(--semantic-dimension-space-padding-medium);
+	color: var(--semantic-color-text-secondary);
+	font: var(--semantic-typography-ui-secondary);
+}
+
+.waiting {
+	display: flex;
+	flex-direction: column;
+	gap: var(--semantic-dimension-space-gap-small);
+	padding-block-end: var(--semantic-dimension-space-padding-medium);
+}
+
+.note {
+	display: flex;
+	align-items: center;
+	justify-content: flex-end;
+	gap: var(--semantic-dimension-space-gap-small);
+	color: var(--semantic-color-text-secondary);
+	font: var(--semantic-typography-ui-tertiary);
+}

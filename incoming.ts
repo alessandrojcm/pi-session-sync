@@ -12,10 +12,11 @@ import {
 	sqliteBackend,
 } from "@earendil-works/pi-roam/v1";
 import { openNodeSqliteDatabase, pullSession, type SessionSyncStore } from "@earendil-works/pi-roam/v1/server";
+import type { Turn } from "./contract.ts";
 import { ALIVE_MS, type Now, nowOf, type Said, type Slot, turnsOf } from "./slots.ts";
 import { activity, snapshot } from "./store-file.ts";
 import type { Streams } from "./streams.ts";
-import { readTurn, type Turn } from "./turn.ts";
+import { readTurn } from "./turn.ts";
 
 /** Nothing heard from a working Pi for this long: it is off, asleep or cut off. */
 const SILENT_MS = 3 * ALIVE_MS;

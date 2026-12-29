@@ -2,8 +2,7 @@
 import assert from "node:assert/strict";
 import { after, before, it } from "node:test";
 import { type SessionId, uuidv7 } from "@earendil-works/pi-roam/v1";
-import { OtherPi } from "../contract.ts";
-import type { Turn } from "../turn.ts";
+import { OtherPi, type Turn } from "../contract.ts";
 import { as, begin, end, eventually, fly, heard, mac, make, named, type Pi, sessions, settle, talk } from "./pis.ts";
 
 const slow = (seconds: number) => `\u0001call bash ${JSON.stringify({ command: `sleep ${seconds}; echo slept` })}`;

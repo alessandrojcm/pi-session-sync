@@ -3,34 +3,11 @@
 // it doesn't have fails the read, and nothing is shown.
 
 import { DatabaseSync } from "node:sqlite";
-import { arr, bool, int, lit, obj, oneOf, opt, type Static, str, union } from "@earendil-works/pi-roam/v1";
+import type { Item, Turn } from "./contract.ts";
 
 const TEXT_MAX = 20_000;
 const LINE_MAX = 300;
 const ITEMS_MAX = 60;
-
-const Item = union([
-	obj({ kind: lit("said"), key: str(), text: str() }),
-	obj({ kind: lit("answer"), key: str(), text: str() }),
-	obj({ kind: lit("tool"), key: str(), name: str(), about: str(), state: oneOf("running", "done", "failed") }),
-]);
-
-/** One thing in a turn: what a person said, what the agent wrote, or a tool it called. */
-export type Item = Static<typeof Item>;
-
-/**
- * A turn on the other Pi: its name, whether it is heard from, what it does and what came of it so far, oldest first;
- * `more`: earlier things are left out.
- */
-export const Turn = obj({
-	device: str(),
-	state: oneOf("working", "arriving", "offline"),
-	doing: oneOf("thinking", "writing", "tools"),
-	items: arr(Item),
-	more: opt(bool()),
-	entry: int(),
-});
-export type Turn = Static<typeof Turn>;
 
 type Block = {
 	readonly type: string;

@@ -1,9 +1,23 @@
 // What the plugin's own facets say to each other: a session's worker to the server (where its turns go), and a page to
 // the server (what the other Pi does in a session, and what waits until it is done). No other plugin's business.
 
-import { arr, bool, method, nul, obj, Server, SessionId, type Static, str, union } from "@earendil-works/pi-roam/v1";
+import {
+	arr,
+	bool,
+	int,
+	lit,
+	method,
+	nul,
+	obj,
+	oneOf,
+	opt,
+	Server,
+	SessionId,
+	type Static,
+	str,
+	union,
+} from "@earendil-works/pi-roam/v1";
 import { sessionSyncPlugin } from "./plugin.ts";
-import { Turn } from "./turn.ts";
 
 /** Where a worker sends its session's turns: this Pi's name and the stream service; `null` while sync isn't set up. */
 export const Outgoing = sessionSyncPlugin.remote("outgoing", {
@@ -17,6 +31,29 @@ export const Outgoing = sessionSyncPlugin.remote("outgoing", {
 		ended: method(),
 	},
 });
+
+const Item = union([
+	obj({ kind: lit("said"), key: str(), text: str() }),
+	obj({ kind: lit("answer"), key: str(), text: str() }),
+	obj({ kind: lit("tool"), key: str(), name: str(), about: str(), state: oneOf("running", "done", "failed") }),
+]);
+
+/** One thing in a turn: what a person said, what the agent wrote, or a tool it called. */
+export type Item = Static<typeof Item>;
+
+/**
+ * A turn on the other Pi: its name, whether it is heard from, what it does and what came of it so far, oldest first;
+ * `more`: earlier things are left out.
+ */
+export const Turn = obj({
+	device: str(),
+	state: oneOf("working", "arriving", "offline"),
+	doing: oneOf("thinking", "writing", "tools"),
+	items: arr(Item),
+	more: opt(bool()),
+	entry: int(),
+});
+export type Turn = Static<typeof Turn>;
 
 /** A message that waits here until the other Pi's turn ended. */
 export const Waiting = obj({ id: str(), text: str(), name: str() });
