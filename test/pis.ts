@@ -1,7 +1,9 @@
 // Two real Pi servers with the plugin, syncing through one stream service by themselves, for tests that only act and wait.
 import { mkdir, writeFile } from "node:fs/promises";
 import { createServer, request, type Server } from "node:http";
+import { connect } from "node:net";
 import { join } from "node:path";
+import type { Duplex } from "node:stream";
 import { DurableStreamTestServer } from "@durable-streams/server";
 import {
 	type Ctx,
@@ -41,10 +43,13 @@ export type Pi = {
 };
 
 /** The service both reach, as a third party sees it. */
-export let service: DurableStreamTestServer;
+let service: DurableStreamTestServer | undefined;
 let address: string;
 let line: Server;
 let down = false;
+const lines = new Set<Duplex>();
+/** `STREAMS`: another service to test with, such as `service/` run by wrangler, that lets `test` in. */
+export const outside = process.env.STREAMS;
 export const streams = () => ({ url: address, token: "test", key: "a key only the two Pis have" });
 export let mac: Pi;
 export let fly: Pi;
@@ -121,8 +126,8 @@ export async function begin(
 	script: readonly string[] = [],
 	reaches: "mac" | "fly" = "fly",
 ): Promise<void> {
-	service = new DurableStreamTestServer({ port: 0 });
-	address = await wire(await service.start());
+	if (outside === undefined) service = new DurableStreamTestServer({ port: 0 });
+	address = `${await wire(outside ?? (await service!.start()))}/${uuidv7()}`;
 	fly = await start("fly", "mac", [ROOT, ...plugins], script, reaches);
 	mac = await start("mac", "fly", [ROOT, ...plugins], script, reaches);
 }
@@ -131,6 +136,7 @@ export async function end(): Promise<void> {
 	await fly?.t.close(context);
 	await mac?.t.close(context);
 	line?.closeAllConnections();
+	for (const socket of lines) socket.destroy();
 	line?.close();
 	await service?.stop();
 }
@@ -149,6 +155,25 @@ async function wire(to: string): Promise<string> {
 		answer.on("close", () => on.destroy());
 		asked.pipe(on);
 	});
+	// The line that rings, as it is.
+	line.on("upgrade", (asked, socket) => {
+		if (down) return void socket.destroy();
+		const { hostname, port } = new URL(to);
+		const on = connect(Number(port), hostname, () => {
+			const headers = Object.entries(asked.headers).map(([name, value]) => `${name}: ${value}`);
+			on.write(`GET ${asked.url} HTTP/1.1\r\n${headers.join("\r\n")}\r\n\r\n`);
+			socket.pipe(on).pipe(socket);
+		});
+		lines.add(socket);
+		for (const end of [on, socket]) {
+			end.on("error", () => {});
+			end.on("close", () => {
+				on.destroy();
+				socket.destroy();
+				lines.delete(socket);
+			});
+		}
+	});
 	await new Promise<void>((resolve) => line.listen(0, "127.0.0.1", resolve));
 	return `http://127.0.0.1:${(line.address() as { port: number }).port}`;
 }
@@ -157,6 +182,7 @@ async function wire(to: string): Promise<string> {
 export function cutOff(): () => void {
 	down = true;
 	line.closeAllConnections();
+	for (const socket of lines) socket.destroy();
 	return () => {
 		down = false;
 	};

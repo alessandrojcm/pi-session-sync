@@ -1,0 +1,9 @@
+{
+	"$schema": "https://unpkg.com/wrangler/config-schema.json",
+	"name": "pi-session-sync",
+	"main": "worker.js",
+	"compatibility_date": "2026-12-01",
+	"durable_objects": { "bindings": [{ "name": "STREAMS", "class_name": "StreamStore" }] },
+	"migrations": [{ "tag": "v1", "new_sqlite_classes": ["StreamStore"] }],
+	"observability": { "enabled": false }
+}

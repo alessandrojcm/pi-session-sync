@@ -5,6 +5,7 @@
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:crypto";
 import { promisify } from "node:util";
 import { gunzip, gzip } from "node:zlib";
+import { Bell } from "./bell.ts";
 
 export type StreamSettings = { readonly url: string; readonly token: string; readonly key: string };
 
@@ -33,11 +34,13 @@ export class Streams {
 	readonly #base: string;
 	readonly #headers: Record<string, string>;
 	readonly #key: Buffer;
+	readonly #bell: Bell;
 
 	constructor({ url, token, key }: StreamSettings) {
 		this.#base = url.replace(/\/+$/, "");
 		this.#headers = { authorization: `Bearer ${token}` };
 		this.#key = createHash("sha256").update(key).digest();
+		this.#bell = new Bell(this.#base, this.#headers);
 	}
 
 	/** Makes the log `name` if it isn't there. */
@@ -72,10 +75,30 @@ export class Streams {
 		}
 	}
 
-	/** Waits for something after `from`, for as long as the service holds the request; no items when nothing came. */
-	async follow<T>(name: string, from: string, cursor: string | undefined, signal: AbortSignal) {
+	/** Waits for something after `from`, a minute or so at most; no items when nothing came. */
+	async follow<T>(
+		name: string,
+		from: string,
+		cursor: string | undefined,
+		signal: AbortSignal,
+	): Promise<(Page<T> & { readonly cursor?: string | undefined }) | undefined> {
+		if (await this.#bell.up()) {
+			const over = new AbortController();
+			const ends = AbortSignal.any([signal, over.signal, AbortSignal.timeout(LIVE_MS)]);
+			try {
+				// Waited for from before the read: what comes in between rings too.
+				const rung = this.#bell.next(name, ends);
+				const page = await this.read<T>(name, from, signal);
+				if (page === undefined || page.items.length > 0) return page;
+				await rung;
+				return signal.aborted ? page : await this.read<T>(name, from, signal);
+			} finally {
+				over.abort();
+			}
+		}
 		const query = { offset: from, live: "long-poll", ...(cursor === undefined ? {} : { cursor }) };
 		const answer = await this.#ask("GET", name, { query, ok: [200, 204, 404, 410], signal, live: true });
+		this.#bell.none();
 		if (answer.status >= 400) return undefined;
 		const page = answer.status === 204 ? { items: [], next: from } : await this.#page<T>(name, answer);
 		return { ...page, cursor: answer.headers.get("stream-cursor") ?? undefined };

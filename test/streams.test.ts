@@ -1,19 +1,22 @@
 // The stream service as both Pis use it, against the protocol's own reference server: no Pi runs.
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { after, before, it } from "node:test";
 import { DurableStreamTestServer } from "@durable-streams/server";
 import { Files } from "../files.ts";
 import { Streams } from "../streams.ts";
 
+const outside = process.env.STREAMS;
 const service = new DurableStreamTestServer({ port: 0 });
 let url: string;
+const headers = { authorization: "Bearer test", "content-type": "application/json" };
 const key = "a key only the two Pis have";
 const open = (over: { key?: string } = {}) => new Streams({ url, token: "test", key, ...over });
 
 before(async () => {
-	url = await service.start();
+	url = `${outside ?? (await service.start())}/${randomUUID()}`;
 });
-after(() => service.stop());
+after(() => (outside === undefined ? service.stop() : undefined));
 
 it("gives back a log's items in order, from where one left off", async () => {
 	const streams = open();
@@ -39,10 +42,11 @@ it("keeps a blob of several pieces whole", async () => {
 it("shows the service nothing, and takes nothing that was not written for that place with that key", async () => {
 	const streams = open();
 	await streams.append("mac/secret", [{ said: "the password is swordfish" }]);
-	const raw = await (await fetch(`${url}/mac/secret?offset=-1`)).text();
+	const raw = await (await fetch(`${url}/mac/secret?offset=-1`, { headers })).text();
 	assert.ok(!raw.includes("swordfish"));
 	await assert.rejects(open({ key: "another key, of somebody else" }).read("mac/secret"));
-	await fetch(`${url}/mac/moved`, { method: "PUT", headers: { "content-type": "application/json" }, body: raw });
+	await fetch(`${url}/mac/moved`, { method: "PUT", headers });
+	await fetch(`${url}/mac/moved`, { method: "POST", headers, body: raw });
 	await assert.rejects(streams.read("mac/moved"));
 });
 
