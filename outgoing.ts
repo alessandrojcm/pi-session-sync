@@ -10,7 +10,7 @@ import {
 	type SessionSyncUploader,
 	uploadSession,
 } from "@earendil-works/pi-roam/v1/worker";
-import { ALIVE_MS, type Now, nowOf, type Said, turnsOf } from "./slots.ts";
+import { ALIVE_MS, type Now, nowOf, type Said, type Sent, turnsOf } from "./slots.ts";
 import { SENT } from "./store-file.ts";
 import type { Streams } from "./streams.ts";
 
@@ -22,9 +22,6 @@ const AGAIN_MS = 2000;
 const INLINE = 256 * 1024;
 /** A stream that grew past this is begun anew at the next turn: who follows it reads it from the start. */
 const LONG = 24 * 1024 * 1024;
-
-/** The stream its changes go to, kept beside the store. Gone when the store was replaced. */
-type Sent = { readonly turns: string; readonly bytes: number; readonly blobs: readonly string[] };
 
 export class Turns {
 	readonly #store: ChordStore;
@@ -59,6 +56,7 @@ export class Turns {
 	/** Sends one turn: until `working` says it is over, all that was saved sent by then. */
 	async send(working: () => Promise<boolean>, context: Context): Promise<void> {
 		const signal = context.abortSignal;
+		await this.#which();
 		let begun = false;
 		let failed = false;
 		for (let last = 0; !signal?.aborted; ) {
@@ -67,6 +65,8 @@ export class Turns {
 			});
 			// Asked before the send, so what ended the work is in it.
 			const goes = await working();
+			// Kept before it is told: a turn that ended while the service was away did end.
+			if (!goes) await this.#save({ ...this.#sent!, over: true });
 			try {
 				if (!begun) {
 					await this.#begin(context);
@@ -101,9 +101,15 @@ export class Turns {
 	async #begin(context: Context): Promise<void> {
 		const signal = context.abortSignal;
 		await this.#store.setOutbox(true, context);
-		this.#sent ??= await this.#load();
-		if (this.#sent === undefined || this.#sent.bytes > LONG || !(await this.#there(signal))) await this.#anew(signal);
+		if (this.#sent!.bytes > LONG || !(await this.#there(signal))) await this.#anew(signal);
 		await this.#tell(true, signal);
+	}
+
+	/** Which turn this is: the last one goes on when it never ended, its Pi having stopped in the middle. */
+	async #which(): Promise<void> {
+		const last = this.#sent ?? (await this.#load());
+		const turn = last?.over === false ? last.turn : randomBytes(12).toString("hex");
+		await this.#save({ turns: randomBytes(12).toString("hex"), bytes: 0, blobs: [], ...last, turn, over: false });
 	}
 
 	async #there(signal: AbortSignal | undefined): Promise<boolean> {
@@ -112,10 +118,9 @@ export class Turns {
 
 	/** Begins another stream, the whole store first. */
 	async #anew(signal: AbortSignal | undefined): Promise<void> {
-		const before = this.#sent;
-		await this.#save({ turns: randomBytes(12).toString("hex"), bytes: 0, blobs: [] });
+		const before = this.#sent!;
+		await this.#save({ ...before, turns: randomBytes(12).toString("hex"), bytes: 0, blobs: [] });
 		await this.#streams.create(turnsOf(this.#device, this.#sent!.turns), signal);
-		if (before === undefined) return;
 		for (const old of [turnsOf(this.#device, before.turns), ...before.blobs]) await this.#streams.remove(old, signal);
 	}
 
@@ -163,7 +168,13 @@ export class Turns {
 	}
 
 	#tell(working: boolean, signal: AbortSignal | undefined): Promise<void> {
-		const now: Now = { session: this.#session, turns: this.#sent!.turns, working, at: Date.now() };
+		const now: Now = {
+			session: this.#session,
+			turns: this.#sent!.turns,
+			turn: this.#sent!.turn,
+			working,
+			at: Date.now(),
+		};
 		return this.#streams.append(nowOf(this.#device), [now], signal);
 	}
 

@@ -70,7 +70,9 @@ export const OtherPi = sessionSyncPlugin.remote("other-pi", {
 		/** Says `text` once the other Pi is done; said twice with one `id`, it waits once. */
 		say: method(obj({ id: str({ min: 1, max: 100 }), text: str({ min: 1, max: 1_000_000 }) })),
 		takeBack: method(obj({ id: str() })),
-		/** Goes on here without what the other Pi does now: both versions stay. */
+		/** Whether a message may start a turn here now; `false`: the other Pi began one, so it is to wait (`say`). */
+		claim: method(obj({}), bool()),
+		/** Goes on here without what the other Pi does now: it drops that turn, unless it ended it already. */
 		goOn: method(),
 	},
 });

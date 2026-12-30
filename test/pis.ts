@@ -47,18 +47,21 @@ export type Pi = {
 
 /** The service both reach, as a third party sees it. */
 let service: DurableStreamTestServer | undefined;
-let address: string;
-let line: Server;
-let down = false;
-const lines = new Set<Duplex>();
+/** Each Pi's own line to it. */
+const lines: { mac?: Line; fly?: Line } = {};
+let space: string;
 /** `STREAMS`: another service to test with, such as `service/` run by wrangler, that lets `test` in. */
 export const outside = process.env.STREAMS;
-export const streams = () => ({ url: address, token: "test", key: "a key only the two Pis have" });
+export const streams = (device: "mac" | "fly" = "mac") => ({
+	url: `${lines[device]!.address}/${space}`,
+	token: "test",
+	key: "a key only the two Pis have",
+});
 export let mac: Pi;
 export let fly: Pi;
 
 async function start(
-	device: string,
+	device: "mac" | "fly",
 	peer: string,
 	plugins: readonly string[],
 	script: readonly string[],
@@ -101,7 +104,7 @@ async function start(
 		JSON.stringify({
 			device,
 			peer,
-			streams: streams(),
+			streams: streams(device),
 			everyMs: Number(process.env.EVERY_MS ?? 300),
 			...(machine === undefined ? {} : { peerMachine: machine }),
 		}),
@@ -137,7 +140,10 @@ export async function begin(
 	reaches: "mac" | "fly" = "fly",
 ): Promise<void> {
 	if (outside === undefined) service = new DurableStreamTestServer({ port: 0 });
-	address = `${await wire(outside ?? (await service!.start()))}/${uuidv7()}`;
+	const to = outside ?? (await service!.start());
+	space = uuidv7();
+	lines.mac = await new Line(to).open();
+	lines.fly = await new Line(to).open();
 	fly = await start("fly", "mac", [ROOT, ...plugins], script, reaches);
 	mac = await start("mac", "fly", [ROOT, ...plugins], script, reaches);
 }
@@ -145,56 +151,74 @@ export async function begin(
 export async function end(): Promise<void> {
 	await fly?.t.close(context);
 	await mac?.t.close(context);
-	line?.closeAllConnections();
-	for (const socket of lines) socket.destroy();
-	line?.close();
+	for (const line of Object.values(lines)) line.close();
 	await service?.stop();
 }
 
-/** A line to the service at `to` that a test can cut; its own address. */
-async function wire(to: string): Promise<string> {
+/** A line to the service at `to` that a test can cut. */
+class Line {
+	address = "";
 	down = false;
-	line = createServer((asked, answer) => {
-		if (down) return void asked.socket.destroy();
-		const { method, headers, url } = asked;
-		const on = request(`${to}${url}`, { method, headers }, (got) => {
-			answer.writeHead(got.statusCode!, got.headers);
-			got.pipe(answer);
-		});
-		on.on("error", () => answer.destroy());
-		answer.on("close", () => on.destroy());
-		asked.pipe(on);
-	});
-	// The line that rings, as it is.
-	line.on("upgrade", (asked, socket) => {
-		if (down) return void socket.destroy();
-		const { hostname, port } = new URL(to);
-		const on = connect(Number(port), hostname, () => {
-			const headers = Object.entries(asked.headers).map(([name, value]) => `${name}: ${value}`);
-			on.write(`GET ${asked.url} HTTP/1.1\r\n${headers.join("\r\n")}\r\n\r\n`);
-			socket.pipe(on).pipe(socket);
-		});
-		lines.add(socket);
-		for (const end of [on, socket]) {
-			end.on("error", () => {});
-			end.on("close", () => {
-				on.destroy();
-				socket.destroy();
-				lines.delete(socket);
+	readonly #server: Server;
+	readonly #sockets = new Set<Duplex>();
+
+	constructor(to: string) {
+		this.#server = createServer((asked, answer) => {
+			if (this.down) return void asked.socket.destroy();
+			const { method, headers, url } = asked;
+			const on = request(`${to}${url}`, { method, headers }, (got) => {
+				answer.writeHead(got.statusCode!, got.headers);
+				got.pipe(answer);
 			});
-		}
-	});
-	await new Promise<void>((resolve) => line.listen(0, "127.0.0.1", resolve));
-	return `http://127.0.0.1:${(line.address() as { port: number }).port}`;
+			on.on("error", () => answer.destroy());
+			answer.on("close", () => on.destroy());
+			asked.pipe(on);
+		});
+		// The line that rings, as it is.
+		this.#server.on("upgrade", (asked, socket) => {
+			if (this.down) return void socket.destroy();
+			const { hostname, port } = new URL(to);
+			const on = connect(Number(port), hostname, () => {
+				const headers = Object.entries(asked.headers).map(([name, value]) => `${name}: ${value}`);
+				on.write(`GET ${asked.url} HTTP/1.1\r\n${headers.join("\r\n")}\r\n\r\n`);
+				socket.pipe(on).pipe(socket);
+			});
+			this.#sockets.add(socket);
+			for (const end of [on, socket]) {
+				end.on("error", () => {});
+				end.on("close", () => {
+					on.destroy();
+					socket.destroy();
+					this.#sockets.delete(socket);
+				});
+			}
+		});
+	}
+
+	async open(): Promise<this> {
+		await new Promise<void>((resolve) => this.#server.listen(0, "127.0.0.1", resolve));
+		this.address = `http://127.0.0.1:${(this.#server.address() as { port: number }).port}`;
+		return this;
+	}
+
+	cut(): void {
+		this.down = true;
+		this.#server.closeAllConnections();
+		for (const socket of this.#sockets) socket.destroy();
+	}
+
+	close(): void {
+		this.cut();
+		this.#server.close();
+	}
 }
 
-/** Cuts both off from the service; what it answers joins them again. */
-export function cutOff(): () => void {
-	down = true;
-	line.closeAllConnections();
-	for (const socket of lines) socket.destroy();
+/** Cuts `devices` off from the service; what it answers joins them again. */
+export function cutOff(...devices: ("mac" | "fly")[]): () => void {
+	const cut = devices.map((device) => lines[device]!);
+	for (const line of cut) line.cut();
 	return () => {
-		down = false;
+		for (const line of cut) line.down = false;
 	};
 }
 

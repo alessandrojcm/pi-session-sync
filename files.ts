@@ -32,6 +32,7 @@ export class Files {
 	/** What the service's line said at the last read, and when that was. */
 	#mark: string | undefined;
 	#readAt = 0;
+	#reading: Promise<void> = Promise.resolve();
 
 	constructor(streams: Streams, device: string) {
 		this.#streams = streams;
@@ -39,7 +40,14 @@ export class Files {
 	}
 
 	/** Reads what was published since the last time. */
-	async refresh(signal?: AbortSignal): Promise<void> {
+	refresh(signal?: AbortSignal): Promise<void> {
+		// One at a time: an older read taken after a newer one would bring back what was replaced.
+		const read = this.#reading.then(() => this.#refresh(signal));
+		this.#reading = read.catch(() => {});
+		return read;
+	}
+
+	async #refresh(signal: AbortSignal | undefined): Promise<void> {
 		// Asked before the read: what comes during it is read the next time.
 		const mark = () => this.#streams.mark([`${this.#device}/logs`, ...(this.#log === undefined ? [] : [this.#log])]);
 		const now = mark();

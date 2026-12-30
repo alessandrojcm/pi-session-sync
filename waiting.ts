@@ -24,6 +24,7 @@ export class Desk {
 	to: { device: string; url: string; token: string; key: string } | null = null;
 	/** What a page asked of the sync; does nothing while there is none. */
 	goOn: (session: string) => void = () => {};
+	claim: (session: string) => Promise<boolean> = async () => true;
 	/** Something changed that the next pass should not wait for. */
 	wake: () => void = () => {};
 	/** A session's turn on this Pi ended. */

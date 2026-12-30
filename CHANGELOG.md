@@ -4,6 +4,8 @@
 
 - A turn on one Pi shows on the other as it goes on: what was said, the answer as it is written, the tools that run.
 - A message sent to a session the other Pi works in waits there, and goes on on the Pi it was sent on once that is done.
+- Messages sent on both Pis at once no longer split a session: the second one waits. Going on without a Pi that went
+  away in the middle doesn't either: it drops its unfinished turn.
 - The two Pis meet at a stream service instead of a folder on one of their machines, so neither has to be awake for the
   other. Everything is encrypted before it leaves a Pi. The settings change: see "Set up".
 

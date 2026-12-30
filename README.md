@@ -9,8 +9,11 @@ be opened or pressed, and neither Pi has to be awake for the other: one that sle
   is written, and the tools that run.
 - **A message sent meanwhile** waits in the session. Once the other Pi is done, its turn becomes part of the session here
   and the message goes to the agent of the Pi it was sent on. It takes no files.
+- **Sent on both at once:** the first one's turn begins, the other message waits for it. The Pis ask each other before a
+  message begins a turn; one that is offline can't ask, and begins.
 - **The other Pi gone in the middle** (asleep, offline): the session says so after half a minute, and the message waits.
-  "Continue here" goes on from the last finished turn; both versions stay.
+  "Continue here" goes on from the last finished turn. The other Pi drops its unfinished one when it is back; what its
+  tools did by then stays done.
 - **Sessions:** the whole history, the title, the project it is in and the model (through an account of the same type on
   this Pi). A copy starts Private; outside a project, in a scratch folder.
 - **Projects:** those on a Fly Sprite, or on a machine both Pis reach. Files are never copied: both Pis work in the same
@@ -36,7 +39,8 @@ be opened or pressed, and neither Pi has to be awake for the other: one that sle
 - A finished turn is taken over once none of the session's agents works, its threads included.
 - **Not synced:** projects on a disk only one Pi reaches (their sessions are, at Global; "Set up" says how to reach it), other files, logins, plugins
   and skills.
-- **Both went on at once:** both versions stay, on both Pis, one of them titled `<title> (<device>)`.
+- **Both went on apart**, each with an answer the other one lacks, as a Pi that was offline can: both versions stay, on
+  both Pis, one of them titled `<title> (<device>)`.
 - Both Pis must run the same Pi Roam release and this version of the plugin: until they do, what the other one wrote
   waits.
 

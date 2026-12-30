@@ -8,6 +8,7 @@ import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { promisify } from "node:util";
 import { gunzip, gzip } from "node:zlib";
+import type { Sent } from "./slots.ts";
 
 /** Where a session's worker keeps what it sent, beside the store. */
 export const SENT = "session-sync";
@@ -38,6 +39,12 @@ export async function activity(file: string): Promise<Activity> {
 	} finally {
 		store.close();
 	}
+}
+
+/** What the worker of the session with store `file` keeps of the turns it sent; `undefined` when it sent none. */
+export async function sentOf(file: string): Promise<Sent | undefined> {
+	const text = await readFile(join(dirname(file), SENT, "turns.json"), "utf8").catch(() => undefined);
+	return text === undefined ? undefined : (JSON.parse(text) as Sent);
 }
 
 /** A compressed whole copy of a store at one moment, its worker running or not, and that copy's newest entry. */

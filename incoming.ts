@@ -84,13 +84,16 @@ export class Incoming {
 		);
 	}
 
-	/** Lets this Pi go on in `session` without the turn the other one is in. */
-	dismiss(session: string): void {
+	/** Lets this Pi go on in `session` without the turn the other one is in; which one that was. */
+	dismiss(session: string): string | undefined {
+		let left: string | undefined;
 		for (const [theirs, turn] of this.#turns)
 			if (this.#here(theirs)?.session === session) {
 				turn.dismissed = true;
+				left = turn.turn;
 				this.#changed(session, null);
 			}
+		return left;
 	}
 
 	/** This Pi's `session` as the other Pi left it at entry `entry`, packed as a snapshot; `undefined` without it. */
@@ -106,7 +109,9 @@ export class Incoming {
 	#heard(now: Now, context: Context): void {
 		const old = this.#turns.get(now.session);
 		if (old !== undefined && old.turns === now.turns) {
-			if (now.working) old.dismissed = false;
+			// The turn left behind may go on for a moment before the other Pi learns of it.
+			if (now.working && now.turn !== old.turn) old.dismissed = false;
+			old.turn = now.turn;
 			return;
 		}
 		if (old !== undefined) {
@@ -115,7 +120,7 @@ export class Incoming {
 		}
 		// Over long ago: it came as a published version.
 		if (!now.working) return;
-		const turn = new Following(this.#streams, this.#peer, now.turns, this.#folder);
+		const turn = new Following(this.#streams, this.#peer, now, this.#folder);
 		this.#turns.set(now.session, turn);
 		void turn
 			.follow(context, async () => {
@@ -159,6 +164,8 @@ export class Incoming {
 /** One stream of turns, and the copy of the store it makes. */
 class Following {
 	readonly turns: string;
+	/** The turn it is in now, or was in last. */
+	turn: string;
 	readonly file: string;
 	/** When it was last heard from, by this Pi's clock; and up to which change the copy is. */
 	heard = Date.now();
@@ -175,10 +182,11 @@ class Following {
 	#slots: Slot[] = [];
 	#store: ChordStore | undefined;
 
-	constructor(streams: Streams, peer: string, turns: string, folder: string) {
+	constructor(streams: Streams, peer: string, { turns, turn }: Now, folder: string) {
 		this.#streams = streams;
 		this.#peer = peer;
 		this.turns = turns;
+		this.turn = turn;
 		this.file = join(folder, `${turns}.sqlite`);
 	}
 

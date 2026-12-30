@@ -2,11 +2,16 @@
 
 import { contribute, defineFacet, Translations } from "@earendil-works/pi-roam/v1";
 import { Components, componentOf } from "@earendil-works/pi-roam/v1/web";
-import { SessionComposer, type SessionComposerProps } from "@earendil-works/pi-roam/v1/web/transcript";
+import {
+	Composer,
+	type ComposerProps,
+	SessionComposer,
+	type SessionComposerProps,
+} from "@earendil-works/pi-roam/v1/web/transcript";
 import type { ComponentType } from "react";
 import { messages } from "./messages.ts";
 import { sessionSyncPlugin } from "./plugin.ts";
-import { withOtherPi } from "./remote-turn.tsx";
+import { askingFirst, withOtherPi } from "./remote-turn.tsx";
 
 export default defineFacet((host, self) => {
 	self.contribute(Translations, messages.translations);
@@ -18,10 +23,16 @@ export default defineFacet((host, self) => {
 		own.onLive(async (ctx) => {
 			const watch = await components.watch(ctx);
 			const look = () => {
-				const found = components.value?.get(SessionComposer.name)?.value.component as unknown;
-				if (found === undefined || mine.value.length > 0) return;
-				const wrapped = withOtherPi(found as ComponentType<SessionComposerProps>);
-				mine.set([componentOf(SessionComposer, wrapped, { replaces: true })]);
+				const of = <P,>(token: { readonly name: string } & ((props: P) => unknown)) =>
+					components.value?.get(token.name)?.value.component as unknown as ComponentType<P> | undefined;
+				const [session, field] = [of(SessionComposer), of(Composer)];
+				if (session === undefined || field === undefined || mine.value.length > 0) return;
+				mine.set([
+					componentOf(SessionComposer, withOtherPi(session as ComponentType<SessionComposerProps>), {
+						replaces: true,
+					}),
+					componentOf(Composer, askingFirst(field as ComponentType<ComposerProps>), { replaces: true }),
+				]);
 			};
 			try {
 				watch.start(async () => look());

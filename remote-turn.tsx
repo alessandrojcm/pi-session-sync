@@ -9,15 +9,54 @@ import { type Held, useAction, useHeld, useMessages } from "@earendil-works/pi-r
 import {
 	Composer,
 	type ComposerHandle,
+	type ComposerProps,
 	type SessionComposerProps,
 	WorkingMark,
 } from "@earendil-works/pi-roam/v1/web/transcript";
-import { type ComponentType, useCallback, useImperativeHandle, useLayoutEffect, useMemo, useRef } from "react";
+import {
+	type ComponentType,
+	createContext,
+	use,
+	useCallback,
+	useImperativeHandle,
+	useLayoutEffect,
+	useMemo,
+	useRef,
+} from "react";
 import { type Item, OtherPi, type Turn } from "./contract.ts";
 import { messages } from "./messages.ts";
 import styles from "./web.module.css";
 
 const READ = ["turn", "waiting"] as const;
+
+type Other = Held<typeof OtherPi, typeof READ>["plain"];
+
+/** The session whose composer this is, for the field in it to ask before it sends. */
+const Asked = createContext<Other | undefined>(undefined);
+
+/**
+ * Pi's own field, asking first whether a turn may start here: a message sent while the other Pi just began one waits
+ * for it, as one written later does.
+ */
+export function askingFirst(BuiltIn: ComponentType<ComposerProps>): ComponentType<ComposerProps> {
+	return function SessionSyncField(props: ComposerProps) {
+		const other = use(Asked);
+		const { t } = useMessages(messages);
+		const { send } = props;
+		const asking = useCallback<ComposerProps["send"]>(
+			async (parts, how, ctx, handOver) => {
+				// Not known in a moment (this server's own answer): sent as it would be without the other Pi.
+				const free = how.to === "people" || other === undefined || (await other.claim({}, ctx).catch(() => true));
+				if (free) return send(parts, how, ctx, handOver);
+				// Files and other mentions are looked up by the session they are sent to, which is busy.
+				if (parts.some((part) => typeof part !== "string")) throw new Error(t("taken"));
+				return other.say({ id: uuidv7(), text: parts.join("") }, ctx);
+			},
+			[other, send, t],
+		);
+		return <BuiltIn {...props} send={asking} />;
+	};
+}
 
 /** A composer around `BuiltIn`, Pi's own. */
 export function withOtherPi(BuiltIn: ComponentType<SessionComposerProps>): ComponentType<SessionComposerProps> {
@@ -27,7 +66,11 @@ export function withOtherPi(BuiltIn: ComponentType<SessionComposerProps>): Compo
 		const turn = held?.data.turn ?? null;
 		// A message that waited goes out in a moment: the field stays until it is in the transcript.
 		if (held === undefined || (turn === null && held.data.waiting.length === 0) || props.conversation !== "1")
-			return <BuiltIn {...props} />;
+			return (
+				<Asked.Provider value={held?.plain}>
+					<BuiltIn {...props} />
+				</Asked.Provider>
+			);
 		return <Remote {...props} held={held} turn={turn} />;
 	};
 }

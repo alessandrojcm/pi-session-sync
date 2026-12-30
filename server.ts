@@ -10,6 +10,7 @@ import { randomBytes } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import {
+	BACKGROUND_CONTEXT,
 	type Context,
 	type Ctx,
 	contribute,
@@ -28,6 +29,7 @@ import {
 	until,
 	Workspace,
 	type WorkspaceId,
+	withAbortSignal,
 	withTicks,
 } from "@earendil-works/pi-roam/v1";
 import { Project } from "@earendil-works/pi-roam/v1/coding";
@@ -36,6 +38,7 @@ import { SessionModels } from "@earendil-works/pi-roam/v1/providers";
 import { makeWorkspace, ServerRuntime, serveSelections, Things } from "@earendil-works/pi-roam/v1/server";
 import { AgentKind, SessionControl, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import { Carried, type Plan } from "./carried.ts";
+import { Claims } from "./claims.ts";
 import { type Extras, textOf, whole } from "./extras.ts";
 import { Incoming } from "./incoming.ts";
 import { KINDS, PLACE_KINDS, type SyncedKind } from "./kinds.ts";
@@ -48,7 +51,7 @@ import { serveOtherPi, serveOutgoing } from "./served.ts";
 import { type Settings, settingsIn } from "./settings.ts";
 import { Shared } from "./shared.ts";
 import { type Known, type PublishedStates, type State, States } from "./states.ts";
-import { activity, replace, snapshot } from "./store-file.ts";
+import { activity, replace, sentOf, snapshot } from "./store-file.ts";
 import { Streams } from "./streams.ts";
 import { Texts } from "./texts.ts";
 import { decide, type Head, type Link, lineage, type Place, type SyncedModel } from "./versions.ts";
@@ -66,7 +69,7 @@ const LiveProjects = sessionSyncPlugin.selection("live-projects", { kinds: [Proj
 
 /** Between two passes, and after one that found the service out of reach. */
 const EVERY_MS = 10_000;
-const AWAY_MS = 30_000;
+const AWAY_MS = 5000;
 
 /** Every how many passes the texts no link names any more are dropped. */
 const TIDY_PASSES = 1000;
@@ -135,6 +138,11 @@ class Sync {
 	/** Sessions whose turn just ended here: published at once. */
 	readonly #ended = new Set<string>();
 	readonly #desk: Desk;
+	/** Sessions this Pi holds until their turn's news is published. */
+	readonly #holding = new Set<string>();
+	/** By name, the other Pi's turn this one went on without, still to be told. */
+	readonly #leaving = new Map<string, string>();
+	readonly #claims: Claims;
 	/** The other Pi's turns. */
 	readonly incoming: Incoming;
 	#wake: () => void = () => {};
@@ -146,6 +154,7 @@ class Sync {
 		this.#settings = settings;
 		const streams = new Streams(settings.streams);
 		this.#shared = new Shared(streams);
+		this.#claims = new Claims(streams, settings.device);
 		this.#links = new Links(join(runtime.dataDir, "session-sync.json"));
 		const projects = new JsonFile<ProjectLink>(join(runtime.dataDir, "session-sync-projects.json"));
 		this.#projects = new Projects(runtime, settings, projects);
@@ -177,9 +186,11 @@ class Sync {
 			...this.#settings.streams,
 		});
 		this.#desk.wake = () => this.wake();
-		this.#desk.goOn = (session) => this.incoming.dismiss(session);
+		this.#desk.goOn = (session) => this.#goOn(session);
+		this.#desk.claim = (session) => this.#claim(session);
 		this.#desk.ended = (session) => {
 			this.#ended.add(session);
+			this.#holding.add(session);
 			this.wake();
 		};
 	}
@@ -198,10 +209,79 @@ class Sync {
 		return { session: link.session, file: this.#file(link.session as SessionId) };
 	}
 
+	#nameOf(session: string): string | undefined {
+		return this.#links.find((link) => link.session === session);
+	}
+
+	/** Whether a turn may start here in `session` now: the other Pi has none, and this one has all it said. */
+	async #claim(session: string): Promise<boolean> {
+		if (this.incoming.busy(session)) return false;
+		const name = this.#nameOf(session);
+		// Nothing the other Pi has yet; or a turn of this Pi's own goes on, which the message joins.
+		if (name === undefined || this.#links.get(name)!.head === null) return true;
+		if ((await activity(this.#file(session as SessionId))).working) return true;
+		if (!(await this.#claims.claim(name))) return false;
+		// The other one's last turn may have been published a moment ago: it comes here first.
+		await this.#shared.refresh([this.#settings.peer], timeLimit(3000)).catch(() => {});
+		const [mine, theirs] = [this.#links.get(name)?.head, this.#shared.head(this.#settings.peer, name)];
+		if (theirs === null || !mine || lineage(mine).includes(theirs.version)) return !this.incoming.busy(session);
+		this.wake();
+		return false;
+	}
+
+	/** Goes on here without the other Pi's turn, and leaves word of it. */
+	#goOn(session: string): void {
+		const turn = this.incoming.dismiss(session);
+		const name = this.#nameOf(session);
+		if (turn !== undefined && name !== undefined) this.#leaving.set(name, turn);
+		this.wake();
+	}
+
+	/** Tells which turns this Pi went on without, and drops this Pi's own that the other one went on without. */
+	async #leave(context: Context): Promise<void> {
+		const { device, peer } = this.#settings;
+		for (const [name, turn] of this.#leaving) {
+			await this.#shared.leave(device, name, turn, context);
+			this.#leaving.delete(name);
+		}
+		for (const [name, turn] of Object.entries(this.#shared.left(peer))) {
+			const link = this.#links.get(name);
+			if (link === undefined || link.head === null) continue;
+			const session = link.session as SessionId;
+			const sent = await sentOf(this.#file(session));
+			// Ended before that was heard: its answer is work of its own, and both versions stay.
+			if (sent?.turn !== turn || sent.over) continue;
+			await this.#guard(session, context, () => this.#drop(name, link, link.head!, context));
+		}
+	}
+
+	/** Puts a session back to what both Pis last had, the turn it is in stopped and gone. */
+	async #drop(name: string, link: Link, head: Head, context: Context): Promise<void> {
+		const session = link.session as SessionId;
+		const theirs = this.#shared.head(this.#settings.peer, name);
+		// What the other Pi made of it since, where its first word on it is there already.
+		const next = theirs !== null && lineage(theirs).slice(1).includes(head.version) ? theirs : head;
+		const body = await this.#shared.snapshot(name, next, context);
+		const runner = await this.#runtime.runner(context);
+		if (runner === undefined) return;
+		await runner.stop(session);
+		try {
+			await replace(this.#file(session), body, next.entry);
+			// Behind its link by one version at most, which the pull below brings with all that belongs to it.
+			await this.#links.set(name, { ...link, entry: next.entry });
+		} finally {
+			runner.retry(session);
+		}
+	}
+
 	/** Says what waited here for the other Pi's turn, where that turn is over and its news arrived. */
 	async #say(context: Context): Promise<void> {
 		for (const [session, messages] of this.#desk.waiting()) {
-			if (this.incoming.busy(session)) continue;
+			if (!(await this.#claim(session))) {
+				// Asked again soon: a claim of the other Pi's that no turn came of lapses without a word.
+				setTimeout(() => this.wake(), 1000).unref();
+				continue;
+			}
 			for (const [id, { text, person, name }] of messages) {
 				await this.#runtime.host.root(async (root) => {
 					const control = await root.get(SessionControl, { session: session as SessionId });
@@ -242,6 +322,7 @@ class Sync {
 		await this.#links.load();
 		if (this.#passes++ % TIDY_PASSES === 0)
 			await this.#texts.keep(new Set([...textsOf(this.#links.all()), ...(await this.#places.texts())]));
+		await this.#leave(context);
 		// Who is still there first: what comes back is looked at below as any other.
 		await this.#guard("states", context, () => this.#follow(shared, context));
 		const theirs = new Set(shared.names(peer));
@@ -277,6 +358,13 @@ class Sync {
 				// Named by both and shared by neither yet, or a copy of ours the other Pi took under its own shared.
 				if (head !== null && this.#readable(head)) await this.#adopt(shared, name, head, context);
 			});
+		}
+		for (const session of this.#holding) {
+			const name = this.#nameOf(session);
+			const { entry, working } = await activity(this.#file(session as SessionId));
+			if (working || name === undefined || entry > this.#links.get(name)!.entry) continue;
+			this.#holding.delete(session);
+			await this.#claims.release(name);
 		}
 		await this.incoming.refresh();
 		await this.#guard("waiting messages", context, () => this.#say(context));
@@ -806,6 +894,11 @@ async function releaseOf(entry: string): Promise<string> {
 		if (name === "@earendil-works/pi-roam" && version !== undefined) return version;
 	}
 	throw new Error("session-sync: Pi Roam's release is unknown");
+}
+
+/** A context that ends after `ms`. */
+function timeLimit(ms: number): Context {
+	return withAbortSignal(AbortSignal.timeout(ms), BACKGROUND_CONTEXT);
 }
 
 /** What a link keeps of a head both Pis have. */

@@ -16,6 +16,7 @@ const PLACES = "places.json";
 const PLACE_TEXTS = "places";
 const STATES = "states.json";
 const SESSIONS = "sessions.json";
+const LEFT = "left.json";
 const HEAD = "head.json";
 
 /** A text longer than this is a blob of its own, no line in the log. */
@@ -59,6 +60,16 @@ export class Shared {
 
 	publishSessions(device: string, sessions: Record<string, string>, context: Context): Promise<void> {
 		return this.#of(device).write({ [SESSIONS]: JSON.stringify(sessions) }, context.abortSignal);
+	}
+
+	/** The turn of the other Pi that `device` went on without, by the session's name: the last one of each. */
+	left(device: string): Record<string, string> {
+		return this.#json(device, LEFT, {});
+	}
+
+	leave(device: string, name: string, turn: string, context: Context): Promise<void> {
+		const left = { ...this.left(device), [name]: turn };
+		return this.#of(device).write({ [LEFT]: JSON.stringify(left) }, context.abortSignal);
 	}
 
 	/** The projects `device` published, by key. */

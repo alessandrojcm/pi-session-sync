@@ -22,12 +22,26 @@ export type Said = { readonly at: number } & (
 export type Now = {
 	readonly session: string;
 	readonly turns: string;
+	/** Which turn: the same one also when it goes on after its Pi restarted. */
+	readonly turn: string;
 	readonly working: boolean;
 	readonly at: number;
 };
 
 export const nowOf = (device: string) => `${device}/now`;
 export const turnsOf = (device: string, turns: string) => `${device}/turns/${turns}`;
+
+/**
+ * What a worker keeps of the turns it sent, beside its store: their stream, its size and blobs, the last turn, and
+ * whether that one ended, told or not.
+ */
+export type Sent = {
+	readonly turns: string;
+	readonly bytes: number;
+	readonly blobs: readonly string[];
+	readonly turn: string;
+	readonly over: boolean;
+};
 
 /** A working Pi says something at least this often. */
 export const ALIVE_MS = 10_000;

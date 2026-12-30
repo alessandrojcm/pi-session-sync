@@ -79,6 +79,10 @@ export function serveOtherPi(host: FacetHost<PiRoamPrincipal>, desk: Desk): void
 					await desk.drop(session, id);
 					return null;
 				},
+				claim: async () => {
+					person();
+					return desk.claim(session);
+				},
 				goOn: async () => {
 					person();
 					desk.goOn(session);
