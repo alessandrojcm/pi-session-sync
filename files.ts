@@ -59,21 +59,24 @@ export class Files {
 	}
 
 	async #read(signal: AbortSignal | undefined): Promise<void> {
-		const pointers = await this.#streams.read<string>(`${this.#device}/logs`, this.#pointer, signal);
-		// Gone: the service lost everything, or nothing was ever published.
-		if (pointers === undefined) {
+		for (let again = false; ; again = true) {
+			const pointers = await this.#streams.read<string>(`${this.#device}/logs`, this.#pointer, signal);
+			// Gone: the service lost everything, or nothing was ever published.
+			if (pointers === undefined) return this.#forget(undefined);
+			const newest = pointers.items.at(-1);
+			if (newest !== undefined && newest !== this.#log) this.#forget(newest);
+			this.#pointer = pointers.next;
+			if (this.#log === undefined) return;
+			const page = await this.#streams.read<Line>(this.#log, this.#offset, signal);
+			if (page !== undefined) {
+				this.#take(page.items);
+				this.#offset = page.next;
+				return;
+			}
+			// A new log began between the two reads; or the service lost this one, and its writer begins anew.
 			this.#forget(undefined);
-			this.#pointer = undefined;
-			return;
+			if (again) return;
 		}
-		const newest = pointers.items.at(-1);
-		if (newest !== undefined && newest !== this.#log) this.#forget(newest);
-		this.#pointer = pointers.next;
-		if (this.#log === undefined) return;
-		const page = await this.#streams.read<Line>(this.#log, this.#offset, signal);
-		if (page === undefined) throw new Error(`session-sync: ${this.#device}'s log is missing`);
-		this.#take(page.items);
-		this.#offset = page.next;
 	}
 
 	/** Waits for something newer than what was read, for as long as the service holds a request: whether it came. */
@@ -160,6 +163,7 @@ export class Files {
 	#forget(log: string | undefined): void {
 		this.#files = new Map();
 		this.#log = log;
+		this.#pointer = undefined;
 		this.#offset = undefined;
 		this.#lines = 0;
 	}

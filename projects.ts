@@ -42,7 +42,6 @@ export class Projects {
 	readonly #links: JsonFile<ProjectLink>;
 	/** The projects live here at the last pass, by workspace. */
 	#live = new Map<string, Local>();
-	#published: string | undefined;
 	readonly #waiting = new Map<string, number>();
 
 	constructor(runtime: ServerRuntime, settings: Settings, links: JsonFile<ProjectLink>) {
@@ -143,10 +142,7 @@ export class Projects {
 			});
 		}
 		if (unknown) return;
-		const text = JSON.stringify(mine);
-		if (text === this.#published) return;
 		await shared.publishProjects(device, mine, context);
-		this.#published = text;
 	}
 
 	/** `location` as both Pis can name it; `null` for a machine only this Pi knows. */

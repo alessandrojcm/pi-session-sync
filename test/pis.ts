@@ -1,9 +1,11 @@
 // Two real Pi servers with the plugin, syncing through one stream service by themselves, for tests that only act and wait.
 import { mkdir, writeFile } from "node:fs/promises";
 import { createServer, request, type Server } from "node:http";
+import { request as secure } from "node:https";
 import { connect } from "node:net";
 import { join } from "node:path";
 import type { Duplex } from "node:stream";
+import { connect as connectSecure } from "node:tls";
 import { DurableStreamTestServer } from "@durable-streams/server";
 import {
 	type Ctx,
@@ -54,7 +56,7 @@ let space: string;
 export const outside = process.env.STREAMS;
 export const streams = (device: "mac" | "fly" = "mac") => ({
 	url: `${lines[device]!.address}/${space}`,
-	token: "test",
+	token: process.env.STREAMS_TOKEN ?? "test",
 	key: "a key only the two Pis have",
 });
 export let mac: Pi;
@@ -163,15 +165,19 @@ export async function end(): Promise<void> {
 class Line {
 	address = "";
 	down = false;
+	/** How often the service lost everything: each time, all is at another place in it. */
+	lost = 0;
 	readonly #server: Server;
 	readonly #sockets = new Set<Duplex>();
 
 	constructor(to: string) {
 		this.#server = createServer((asked, answer) => {
 			if (this.down) return void asked.socket.destroy();
-			const { method, headers, url } = asked;
+			const { method, headers } = asked;
+			const url = this.#place(asked.url!);
 			if (method !== "GET" && method !== "HEAD") written = Date.now();
-			const on = request(`${to}${url}`, { method, headers }, (got) => {
+			const ask = to.startsWith("https:") ? secure : request;
+			const on = ask(`${to}${url}`, { method, headers: { ...headers, host: new URL(to).host } }, (got) => {
 				answer.writeHead(got.statusCode!, got.headers);
 				got.pipe(answer);
 			});
@@ -182,12 +188,16 @@ class Line {
 		// The line that rings, as it is.
 		this.#server.on("upgrade", (asked, socket) => {
 			if (this.down) return void socket.destroy();
-			const { hostname, port } = new URL(to);
-			const on = connect(Number(port), hostname, () => {
-				const headers = Object.entries(asked.headers).map(([name, value]) => `${name}: ${value}`);
-				on.write(`GET ${asked.url} HTTP/1.1\r\n${headers.join("\r\n")}\r\n\r\n`);
+			const { hostname, host, port, protocol } = new URL(to);
+			const begin = () => {
+				const headers = Object.entries({ ...asked.headers, host }).map(([name, value]) => `${name}: ${value}`);
+				on.write(`GET ${this.#place(asked.url!)} HTTP/1.1\r\n${headers.join("\r\n")}\r\n\r\n`);
 				socket.pipe(on).pipe(socket);
-			});
+			};
+			const on =
+				protocol === "https:"
+					? connectSecure({ host: hostname, port: 443, servername: hostname }, begin)
+					: connect(Number(port), hostname, begin);
 			this.#sockets.add(socket);
 			for (const end of [on, socket]) {
 				end.on("error", () => {});
@@ -198,6 +208,10 @@ class Line {
 				});
 			}
 		});
+	}
+
+	#place(url: string): string {
+		return this.lost === 0 ? url : url.replace(/^\/[^/]*/, (space) => `${space}-${this.lost}`);
 	}
 
 	async open(): Promise<this> {
@@ -216,6 +230,13 @@ class Line {
 		this.cut();
 		this.#server.close();
 	}
+}
+
+/** The service begins anew with nothing, whoever listened to it cut off. */
+export function loseEverything(): void {
+	const back = cutOff("mac", "fly");
+	for (const line of Object.values(lines)) line.lost++;
+	back();
 }
 
 /** Cuts `devices` off from the service; what it answers joins them again. */

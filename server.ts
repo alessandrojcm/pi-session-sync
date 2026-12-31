@@ -129,7 +129,6 @@ class Sync {
 	readonly #texts: Texts;
 	readonly #places: Places;
 	readonly #states: States;
-	#toldStates: string | undefined;
 	/** What each session held beside its transcript at the last pass: news once it stood still for one. */
 	readonly #held = new Map<string, string>();
 	#passes = 0;
@@ -409,10 +408,7 @@ class Sync {
 			context,
 		);
 		const mine = this.#states.all();
-		if (JSON.stringify(mine) !== this.#toldStates) {
-			await shared.publishStates(device, mine, context);
-			this.#toldStates = JSON.stringify(mine);
-		}
+		await shared.publishStates(device, mine, context);
 		// Gone on both, and deleted on one: its transcript leaves the folder too.
 		for (const [name, link] of [...this.#links.entries()]) {
 			const [here, there] = [mine[`session:${name}`], theirs[`session:${name}`]];
@@ -487,6 +483,7 @@ class Sync {
 		const step = decide({ mine: link.head, news, theirs, device, peer });
 		switch (step) {
 			case "nothing": {
+				await this.#tellAgain(shared, name, live, link, context);
 				// A new title, project, thread's state or context alone: the other Pi, having these entries, takes no copy.
 				if (link.head === null) return;
 				const moved = this.#projectOf(live, link) !== (link.head.project ?? null);
@@ -516,6 +513,19 @@ class Sync {
 				return;
 			}
 		}
+	}
+
+	/** Publishes what both have again where the service has it no more, or a service that is new never had it. */
+	async #tellAgain(shared: Shared, name: string, live: Live, link: Link, context: Context): Promise<void> {
+		const { device } = this.#settings;
+		if (link.head === null || link.cleared || shared.head(device, name) !== null) return;
+		if (link.head.by !== device) return shared.publish(device, name, link.head, undefined, this.#texts, context);
+		const { body, activity: at } = await snapshot(
+			this.#file(live.session),
+			join(this.#runtime.stateDir, "session-sync"),
+		);
+		if (at.working || at.entry !== link.entry) return;
+		await shared.publish(device, name, link.head, body, this.#texts, context);
 	}
 
 	/** The key of the project `live` is in: as last shared, unless someone here moved it since. */

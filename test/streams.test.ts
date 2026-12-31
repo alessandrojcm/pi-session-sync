@@ -9,9 +9,10 @@ import { Streams } from "../streams.ts";
 const outside = process.env.STREAMS;
 const service = new DurableStreamTestServer({ port: 0 });
 let url: string;
-const headers = { authorization: "Bearer test", "content-type": "application/json" };
+const token = process.env.STREAMS_TOKEN ?? "test";
+const headers = { authorization: `Bearer ${token}`, "content-type": "application/json" };
 const key = "a key only the two Pis have";
-const open = (over: { key?: string } = {}) => new Streams({ url, token: "test", key, ...over });
+const open = (over: { key?: string } = {}) => new Streams({ url, token, key, ...over });
 
 before(async () => {
 	url = `${outside ?? (await service.start())}/${randomUUID()}`;
@@ -62,6 +63,22 @@ it("keeps files as the last line says, for a reader who comes late or was there 
 		assert.deepEqual([reader.paths().sort(), reader.text("a"), reader.text("b")], [["a", "c"], "3", undefined]);
 		assert.equal(new TextDecoder().decode(await reader.bytes("c")), "big");
 	}
+});
+
+it("begins anew when its log is gone, and its readers follow", async () => {
+	const [mine, theirs] = [new Files(open(), "lost"), new Files(open(), "lost")];
+	await mine.refresh();
+	await mine.write({ a: "1" });
+	await theirs.refresh();
+	const [log] = (await open().read<string>("lost/logs"))!.items;
+	await open().remove(log!);
+	for (const files of [mine, theirs]) {
+		await files.refresh();
+		assert.deepEqual(files.paths(), []);
+	}
+	await mine.write({ a: "2" });
+	await theirs.refresh();
+	assert.equal(theirs.text("a"), "2");
 });
 
 it("asks a service that has nothing, or is gone, now and then only", async () => {

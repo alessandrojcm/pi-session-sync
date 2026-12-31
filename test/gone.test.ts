@@ -22,6 +22,7 @@ import {
 	eventually,
 	fly,
 	heard,
+	loseEverything,
 	mac,
 	make,
 	named,
@@ -76,6 +77,26 @@ it("archives on the other Pi what was archived, and restores it there", async ()
 	await becomes(mac, place(onMac), false, "restored on the mac");
 	await talk(mac, onMac, "still here");
 	await heard(fly, onFly, "still here");
+});
+
+it("goes on as before with a service that has nothing", async () => {
+	const { onMac, onFly } = await both("Moved");
+	loseEverything();
+	for (const device of ["mac", "fly"])
+		await eventually(
+			() => published(device),
+			(names) => names.length > 0,
+			`${device} telling again`,
+		);
+	await settle();
+	await archive(mac, place(onMac), true);
+	await becomes(fly, place(onFly), true, "archived on fly");
+	await settle();
+	assert.equal(await archivedOf(mac, place(onMac)), true);
+	await archive(fly, place(onFly), false);
+	await becomes(mac, place(onMac), false, "restored on the mac");
+	await talk(fly, onFly, "on the new one");
+	await heard(mac, onMac, "on the new one");
 });
 
 it("archives on the other Pi what was deleted, takes back what was published, and brings it back when restored", async () => {
