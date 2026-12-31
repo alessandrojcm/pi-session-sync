@@ -13,10 +13,10 @@ import {
 	opt,
 	Server,
 	SessionId,
-	type Static,
 	str,
 	union,
 } from "@earendil-works/pi-roam/v1";
+import type { Static } from "@earendil-works/pi-roam/v1";
 import { sessionSyncPlugin } from "./plugin.ts";
 
 /** Where a worker sends its session's turns: this Pi's name and the stream service; `null` while sync isn't set up. */

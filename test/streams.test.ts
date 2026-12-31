@@ -25,10 +25,10 @@ it("gives back a log's items in order, from where one left off", async () => {
 	await streams.append("mac/one", [{ a: 1 }, { a: 2 }]);
 	const first = await streams.read("mac/one");
 	assert.deepEqual(first?.items, [{ a: 1 }, { a: 2 }]);
-	const waiting = streams.follow("mac/one", first!.next, undefined, new AbortController().signal);
+	const waiting = streams.follow("mac/one", first.next, undefined, new AbortController().signal);
 	await streams.append("mac/one", ["three"]);
 	assert.deepEqual((await waiting)?.items, ["three"]);
-	assert.deepEqual((await streams.read("mac/one", first!.next))?.items, ["three"]);
+	assert.deepEqual((await streams.read("mac/one", first.next))?.items, ["three"]);
 });
 
 it("keeps a blob of several pieces whole", async () => {
@@ -71,7 +71,7 @@ it("begins anew when its log is gone, and its readers follow", async () => {
 	await mine.write({ a: "1" });
 	await theirs.refresh();
 	const [log] = (await open().read<string>("lost/logs"))!.items;
-	await open().remove(log!);
+	await open().remove(log);
 	for (const files of [mine, theirs]) {
 		await files.refresh();
 		assert.deepEqual(files.paths(), []);
@@ -82,7 +82,7 @@ it("begins anew when its log is gone, and its readers follow", async () => {
 });
 
 it("asks a service that has nothing, or is gone, now and then only", async () => {
-	const asked: string[] = [];
+	const asked: Array<string> = [];
 	const real = globalThis.fetch;
 	globalThis.fetch = (...args) => {
 		asked.push(String(args[0]));
@@ -105,12 +105,13 @@ it("begins a new log when the old one is long, and its readers go on", async () 
 	await mine.write({ kept: "yes" });
 	await theirs.refresh();
 	const news = theirs.news(new AbortController().signal);
-	for (let i = 0; i <= 2010; i += 10)
+	for (let i = 0; i <= 2010; i += 10) {
 		await mine.write(Object.fromEntries(Array.from({ length: 10 }, (_, j) => [`f${j}`, `${i}`])));
+	}
 	assert.equal(await news, true);
 	const logs = (await open().read<string>("long/logs"))!.items;
 	assert.equal(logs.length, 2);
-	assert.equal(await open().read(logs[0]!), undefined);
+	assert.equal(await open().read(logs[0]), undefined);
 	await theirs.refresh();
 	assert.deepEqual([theirs.text("kept"), theirs.text("f3"), theirs.paths().length], ["yes", "2010", 11]);
 });

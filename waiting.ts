@@ -14,7 +14,7 @@ export type Kept = {
 	readonly at: number;
 };
 
-export type Shown = { readonly turn: Turn | null; readonly waiting: readonly Waiting[] };
+export type Shown = { readonly turn: Turn | null; readonly waiting: ReadonlyArray<Waiting> };
 
 export class Desk {
 	#file: JsonFile<Kept> | undefined;
@@ -35,7 +35,9 @@ export class Desk {
 		this.to = to;
 		this.#tell("");
 		this.#file = file;
-		for (const { session } of file.all()) this.#tell(session);
+		for (const { session } of file.all()) {
+			this.#tell(session);
+		}
 	}
 
 	/** Calls `listener` at each change of a session; answers its removal. */
@@ -50,39 +52,52 @@ export class Desk {
 	}
 
 	turn(session: string, turn: Turn | null): void {
-		if (JSON.stringify(this.#turns.get(session) ?? null) === JSON.stringify(turn)) return;
-		if (turn === null) this.#turns.delete(session);
-		else this.#turns.set(session, turn);
+		if (JSON.stringify(this.#turns.get(session) ?? null) === JSON.stringify(turn)) {
+			return;
+		}
+		if (turn === null) {
+			this.#turns.delete(session);
+		} else {
+			this.#turns.set(session, turn);
+		}
 		this.#tell(session);
-		if (turn === null) this.wake();
+		if (turn === null) {
+			this.wake();
+		}
 	}
 
 	async say(id: string, kept: Kept): Promise<void> {
-		if (this.#file === undefined) throw new Error("session-sync: not set up on this Pi");
+		if (this.#file === undefined) {
+			throw new Error("session-sync: not set up on this Pi");
+		}
 		await this.#file.set(id, kept);
 		this.#tell(kept.session);
 		this.wake();
 	}
 
 	async drop(session: string, id: string): Promise<void> {
-		if (this.#file?.get(id)?.session !== session) return;
+		if (this.#file?.get(id)?.session !== session) {
+			return;
+		}
 		await this.#file.drop(id);
 		this.#tell(session);
 	}
 
 	/** What waits, by session, oldest first. */
-	waiting(): Map<string, [string, Kept][]> {
+	waiting(): Map<string, Array<[string, Kept]>> {
 		return Map.groupBy(
 			[...(this.#file?.entries() ?? [])].sort(([, a], [, b]) => a.at - b.at),
 			([, { session }]) => session,
 		);
 	}
 
-	#kept(session: string): [string, Kept][] {
+	#kept(session: string): Array<[string, Kept]> {
 		return this.waiting().get(session) ?? [];
 	}
 
 	#tell(session: string): void {
-		for (const listener of this.#listeners) listener(session);
+		for (const listener of this.#listeners) {
+			listener(session);
+		}
 	}
 }

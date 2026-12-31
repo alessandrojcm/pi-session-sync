@@ -4,8 +4,10 @@
 // One deleted or archived on a Pi is archived on the other, never deleted, so nothing here can lose a history for good;
 // one that went on there since stays, and comes back here. What was gone before this Pi kept such a list stays as it is.
 
-import { ArchivedPlace, type Context, Workspace, type WorkspaceId, withTicks } from "@earendil-works/pi-roam/v1";
-import { type ServerRuntime, Things } from "@earendil-works/pi-roam/v1/server";
+import { ArchivedPlace, Workspace, withTicks } from "@earendil-works/pi-roam/v1";
+import type { Context, WorkspaceId } from "@earendil-works/pi-roam/v1";
+import { Things } from "@earendil-works/pi-roam/v1/server";
+import type { ServerRuntime } from "@earendil-works/pi-roam/v1/server";
 import type { JsonFile } from "./links.ts";
 
 /** Whether a session or project is alive on a Pi, and since when. */
@@ -47,12 +49,14 @@ export class States {
 
 	/** Brings `items` to what the later word says of each, this Pi's own changes noticed first; `guard` runs one's step. */
 	async pass(
-		items: readonly Known[],
+		items: ReadonlyArray<Known>,
 		theirs: PublishedStates,
 		guard: (key: string, step: () => Promise<void>) => Promise<void>,
 		context: Context,
 	): Promise<void> {
-		if (items.length === 0) return;
+		if (items.length === 0) {
+			return;
+		}
 		const archived = await this.#runtime.host.root(
 			async (root) =>
 				new Map(
@@ -64,10 +68,11 @@ export class States {
 				),
 			context,
 		);
-		for (const item of items)
+		for (const item of items) {
 			await guard(`state of ${item.key}`, () =>
 				this.#one(item, archived.get(item.workspace), theirs[item.key], context),
 			);
+		}
 	}
 
 	/** `here`: whether it is archived here; in no line at all, it was deleted, itself or with a place above it. */
@@ -76,24 +81,38 @@ export class States {
 		const alive = here === false;
 		let state = this.#file.get(key);
 		if (state === undefined) {
-			if (!alive) return;
+			if (!alive) {
+				return;
+			}
 			state = { alive, at: 0 };
 		}
-		if (state.alive !== alive)
+		if (state.alive !== alive) {
 			state = { alive, at: Date.now(), ...(here === undefined ? { deleted: true as const } : {}) };
+		}
 		// Deleted from the archive since.
-		else if (here === undefined && state.deleted === undefined) state = { ...state, deleted: true };
+		else if (here === undefined && state.deleted === undefined) {
+			state = { ...state, deleted: true };
+		}
 		await this.#file.set(key, state);
-		if (said === undefined || said.at <= state.at || said.alive === state.alive) return;
-		if (!said.alive) {
-			const step = await item.retire();
-			if (step === "done") await this.#file.set(key, { alive: false, at: said.at });
-			// Said anew, so the other Pi takes it back.
-			if (step === "went on") await this.#file.set(key, { alive: true, at: Math.max(Date.now(), said.at + 1) });
+		if (said === undefined || said.at <= state.at || said.alive === state.alive) {
 			return;
 		}
-		if (here === undefined) await item.forget();
-		else if (!(await this.archive(workspace, false, context))) return;
+		if (!said.alive) {
+			const step = await item.retire();
+			if (step === "done") {
+				await this.#file.set(key, { alive: false, at: said.at });
+			}
+			// Said anew, so the other Pi takes it back.
+			if (step === "went on") {
+				await this.#file.set(key, { alive: true, at: Math.max(Date.now(), said.at + 1) });
+			}
+			return;
+		}
+		if (here === undefined) {
+			await item.forget();
+		} else if (!(await this.archive(workspace, false, context))) {
+			return;
+		}
 		await this.#file.set(key, { alive: true, at: said.at });
 	}
 
@@ -102,7 +121,9 @@ export class States {
 		const above = parent ?? (await this.#parentOf(workspace, context));
 		return this.#runtime.host.root(async (root) => {
 			const [place] = await (await root.get(Things, {})).archivedOf({ workspaces: [above] }, root);
-			if (place?.archived !== false) return false;
+			if (place?.archived !== false) {
+				return false;
+			}
 			const move = withTicks(await root.get(Workspace, { workspace: above }), "move");
 			await move!.archiveWorkspace({ workspace, archived }, root);
 			return true;

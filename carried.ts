@@ -2,24 +2,25 @@
 // thing, whose worker needn't run; what was made in it through `made.ts`; a project through the Projects plugin's
 // `ProjectContexts`, when it is on here.
 
-import {
-	type Context,
-	type Ctx,
-	type FolderPath,
-	type PiRoamPrincipal,
-	type Reference,
-	type SessionId,
-	type WorkspaceId,
-	withAbortSignal,
-	withTicks,
+import { withAbortSignal, withTicks } from "@earendil-works/pi-roam/v1";
+import type {
+	Context,
+	Ctx,
+	FolderPath,
+	PiRoamPrincipal,
+	Reference,
+	SessionId,
+	WorkspaceId,
 } from "@earendil-works/pi-roam/v1";
 import type { MachineId } from "@earendil-works/pi-roam/v1/environments";
 import type { ConversationKey, ModelChoice } from "@earendil-works/pi-roam/v1/harness";
 import type { ServerRuntime } from "@earendil-works/pi-roam/v1/server";
 import type { AddAgentInput, AgentKind } from "@earendil-works/pi-roam/v1/sessions";
-import { type Extras, merged, type SyncedContext, type SyncedThread, same } from "./extras.ts";
+import { merged, same } from "./extras.ts";
+import type { Extras, SyncedContext, SyncedThread } from "./extras.ts";
 import type { AllMade, Made } from "./made.ts";
-import { type ProjectContext, ProjectContexts } from "./project-contexts.ts";
+import { ProjectContexts } from "./project-contexts.ts";
+import type { ProjectContext } from "./project-contexts.ts";
 import type { Projects } from "./projects.ts";
 import type { Place, SyncedModel } from "./versions.ts";
 
@@ -44,7 +45,7 @@ type Planned = {
 /** What `plan` found out: the threads to change, and the project's context when that changes. */
 export type Plan = {
 	readonly session: SessionId;
-	readonly threads: readonly Planned[];
+	readonly threads: ReadonlyArray<Planned>;
 	readonly things: { readonly base: AllMade; readonly theirs: AllMade };
 	readonly project: SyncedContext | null;
 };
@@ -89,7 +90,7 @@ export class Carried {
 		const changed = Object.entries(next.threads)
 			.filter(([key, { archived }]) => now.threads[key]?.archived !== archived)
 			.sort(([, a], [, b]) => Number(b.archived) - Number(a.archived));
-		const threads: Planned[] = [];
+		const threads: Array<Planned> = [];
 		for (const [key, thread] of changed) {
 			const conversation = key as ConversationKey;
 			const { archived } = thread;
@@ -126,13 +127,18 @@ export class Carried {
 
 	/** Lists the threads this Pi has only the history of, and resolves or reopens those that were elsewhere. */
 	async register({ session, threads }: Plan, context: Context): Promise<void> {
-		if (threads.length === 0) return;
+		if (threads.length === 0) {
+			return;
+		}
 		await this.#runtime.host.root(async (root) => {
 			const agent = await this.#names.agent(session, root);
 			for (const { conversation, archived, adds } of threads) {
-				if (adds !== undefined) await withTicks(agent, "spawn")!.addAgent(adds, root);
-				if (adds === undefined || archived)
+				if (adds !== undefined) {
+					await withTicks(agent, "spawn")!.addAgent(adds, root);
+				}
+				if (adds === undefined || archived) {
 					await withTicks(agent, "archive")!.archiveAgent({ conversation, archived }, root);
+				}
 			}
 		}, context);
 	}
@@ -140,7 +146,9 @@ export class Carried {
 	/** Puts what was made in the session in place, then the project's context, which names it. */
 	async place({ session, things, project }: Plan, context: Context): Promise<void> {
 		await this.#made.take(placeOf(session), { ...things, prefer: "theirs" }, context);
-		if (project !== null) await this.#setProject(session, project, things.theirs, context);
+		if (project !== null) {
+			await this.#setProject(session, project, things.theirs, context);
+		}
 	}
 
 	async #threads(session: SessionId, known: Extras, context: Context): Promise<Record<string, SyncedThread>> {
@@ -180,15 +188,21 @@ export class Carried {
 	/** The project's context as both Pis can name it; what `known` has and this Pi can't reach stays in it. */
 	async #project(session: SessionId, last: Extras, context: Context): Promise<SyncedContext | null> {
 		const known = last.project;
-		if (!(await this.#on(context))) return known;
+		if (!(await this.#on(context))) {
+			return known;
+		}
 		const now = await this.#local(session, context);
-		if (now === null) return known;
+		if (now === null) {
+			return known;
+		}
 		const { files, pins, places, outputs, artifacts, views, ...same } = now;
 		const { keys } = await this.#made.names(placeOf(session), last.things, context);
 		const shown = views.flatMap(({ id, name, artifact }) => {
 			const shows = artifact === undefined ? undefined : keys.get(artifact.thing);
 			// Another plugin's kind is this Pi's alone, and so is a view of one.
-			if (artifact !== undefined && shows === undefined) return [];
+			if (artifact !== undefined && shows === undefined) {
+				return [];
+			}
 			return [{ id, ...(name === undefined ? {} : { name }), ...(shows === undefined ? {} : { shows }) }];
 		});
 		return {
@@ -222,10 +236,12 @@ export class Carried {
 			const location = await this.#projects.locationOf(at, context);
 			// The machine under the name this Pi has for it, where it was ticked here.
 			const had = now?.places.find(({ machine }) => machine === location?.machine);
-			if (location !== undefined) ticked.push({ ...location, name: had?.name ?? name, vms });
+			if (location !== undefined) {
+				ticked.push({ ...location, name: had?.name ?? name, vms });
+			}
 		}
 		const made: ProjectContext["outputs"] = {};
-		for (const [key, output] of Object.entries(outputs))
+		for (const [key, output] of Object.entries(outputs)) {
 			Object.assign(made, {
 				[key]: {
 					...output,
@@ -233,6 +249,7 @@ export class Carried {
 					files: await this.#files(output.files, now?.outputs[key]?.files, context),
 				},
 			});
+		}
 		const plans = Object.fromEntries(
 			Object.entries(same.plans).map(([key, { steps, done }]) => [key, { steps: [...steps], done }]),
 		);
@@ -250,7 +267,9 @@ export class Carried {
 			views: [
 				...views.flatMap(({ id, name, shows }) => {
 					const [artifact] = shows === undefined ? [] : artifactOf(shows);
-					if (shows !== undefined && artifact === undefined) return [];
+					if (shows !== undefined && artifact === undefined) {
+						return [];
+					}
 					return [
 						{ id, ...(name === undefined ? {} : { name }), ...(artifact === undefined ? {} : { artifact }) },
 					];
@@ -268,14 +287,16 @@ export class Carried {
 
 	/** `mine` as places, in the order last shared, with what was shared and can't be reached here. */
 	async #places(
-		mine: readonly { readonly machine: string; readonly folder: string }[],
-		known: readonly Place[] | undefined,
+		mine: ReadonlyArray<{ readonly machine: string; readonly folder: string }>,
+		known: ReadonlyArray<Place> | undefined,
 		context: Context,
-	): Promise<Place[]> {
-		const here: Place[] = [];
+	): Promise<Array<Place>> {
+		const here: Array<Place> = [];
 		for (const at of mine) {
 			const place = await this.#projects.placeOf(at as { machine: MachineId; folder: FolderPath }, context);
-			if (place !== null) here.push(place);
+			if (place !== null) {
+				here.push(place);
+			}
 		}
 		return this.#with(here, known ?? [], (place) => place, context);
 	}
@@ -285,10 +306,12 @@ export class Carried {
 		known: SyncedContext["places"] | undefined,
 		context: Context,
 	): Promise<SyncedContext["places"]> {
-		const here: SyncedContext["places"][number][] = [];
+		const here: Array<SyncedContext["places"][number]> = [];
 		for (const { machine, folder, name, vms } of mine) {
 			const at = await this.#projects.placeOf({ machine, folder } as never, context);
-			if (at === null) continue;
+			if (at === null) {
+				continue;
+			}
 			// Each Pi has its own name for a machine: the one shared first stays.
 			const had = known?.find((place) => same(place.at, at));
 			here.push({ at, name: had?.name ?? name, vms });
@@ -296,36 +319,52 @@ export class Carried {
 		return this.#with(here, known ?? [], ({ at }) => at, context);
 	}
 
-	async #with<T>(here: readonly T[], known: readonly T[], at: (item: T) => Place, context: Context): Promise<T[]> {
-		const kept: T[] = [];
+	async #with<T>(
+		here: ReadonlyArray<T>,
+		known: ReadonlyArray<T>,
+		at: (item: T) => Place,
+		context: Context,
+	): Promise<Array<T>> {
+		const kept: Array<T> = [];
 		for (const item of known) {
 			const found = here.some((one) => same(one, item));
 			// Not here any more, though this Pi can go there: someone took it off.
 			const gone = !found && (await this.#projects.locationOf(at(item), context)) !== undefined;
-			if (!gone) kept.push(item);
+			if (!gone) {
+				kept.push(item);
+			}
 		}
 		return [...kept, ...here.filter((item) => !kept.some((one) => same(one, item)))];
 	}
 
 	/** `places` as files of this Pi's machines, after those only this Pi has. */
-	async #files(places: readonly Place[], now: readonly At[] | undefined, context: Context): Promise<At[]> {
+	async #files(
+		places: ReadonlyArray<Place>,
+		now: ReadonlyArray<At> | undefined,
+		context: Context,
+	): Promise<Array<At>> {
 		const files = await this.#only(now ?? [], atOf, context);
 		for (const place of places) {
 			const location = await this.#projects.locationOf(place, context);
-			if (location !== undefined) files.push({ machine: location.machine, path: location.folder });
+			if (location !== undefined) {
+				files.push({ machine: location.machine, path: location.folder });
+			}
 		}
 		return files;
 	}
 
 	/** Those of `items` on a machine the other Pi has no name for: never shared, so never taken away. */
 	async #only<T>(
-		items: readonly T[],
+		items: ReadonlyArray<T>,
 		at: (item: T) => { readonly machine: string; readonly folder: string },
 		context: Context,
-	): Promise<T[]> {
-		const only: T[] = [];
-		for (const item of items)
-			if ((await this.#projects.placeOf(at(item) as never, context)) === null) only.push(item);
+	): Promise<Array<T>> {
+		const only: Array<T> = [];
+		for (const item of items) {
+			if ((await this.#projects.placeOf(at(item) as never, context)) === null) {
+				only.push(item);
+			}
+		}
 		return only;
 	}
 
@@ -338,14 +377,18 @@ export class Carried {
 
 	/** Whether the Projects plugin is on here: a hold on a plugin that isn't there would wait for it. */
 	async #on(context: Context): Promise<boolean> {
-		if (this.#absentUntil > Date.now()) return false;
+		if (this.#absentUntil > Date.now()) {
+			return false;
+		}
 		const on = await this.#runtime.host
 			.root(
 				async (root) => root.get(ProjectContexts, {}).then(() => true),
 				withAbortSignal(AbortSignal.timeout(2000), context),
 			)
 			.catch(() => false);
-		if (!on) this.#absentUntil = Date.now() + AGAIN_MS;
+		if (!on) {
+			this.#absentUntil = Date.now() + AGAIN_MS;
+		}
 		return on;
 	}
 }

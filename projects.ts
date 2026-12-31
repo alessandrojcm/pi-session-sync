@@ -3,21 +3,13 @@
 // project on a disk only one Pi reaches is left out. Its files are never copied: both Pis work in the same folder.
 
 import { randomBytes } from "node:crypto";
-import {
-	BACKGROUND_CONTEXT,
-	type Context,
-	type FolderPath,
-	type KindName,
-	reportError,
-	type ThingId,
-	Workspace,
-	type WorkspaceId,
-	withAbortSignal,
-	withTicks,
-} from "@earendil-works/pi-roam/v1";
+import { BACKGROUND_CONTEXT, reportError, Workspace, withAbortSignal, withTicks } from "@earendil-works/pi-roam/v1";
+import type { Context, FolderPath, KindName, ThingId, WorkspaceId } from "@earendil-works/pi-roam/v1";
 import { Project } from "@earendil-works/pi-roam/v1/coding";
-import { type MachineId, ThisDevice } from "@earendil-works/pi-roam/v1/environments";
-import { makeWorkspace, OneThing, type ServerRuntime, Things } from "@earendil-works/pi-roam/v1/server";
+import { ThisDevice } from "@earendil-works/pi-roam/v1/environments";
+import type { MachineId } from "@earendil-works/pi-roam/v1/environments";
+import { makeWorkspace, OneThing, Things } from "@earendil-works/pi-roam/v1/server";
+import type { ServerRuntime } from "@earendil-works/pi-roam/v1/server";
 import { nearestDefaults } from "@earendil-works/pi-roam/v1/server/sessions";
 import type { JsonFile } from "./links.ts";
 import type { Settings } from "./settings.ts";
@@ -57,7 +49,9 @@ export class Projects {
 
 	/** The key of the live project `workspace` in the folder; `null` for one that isn't synced, or no project. */
 	keyOf(workspace: string): string | null {
-		if (!this.#live.has(workspace)) return null;
+		if (!this.#live.has(workspace)) {
+			return null;
+		}
 		return this.#links.find(({ workspace: linked }) => linked === workspace) ?? null;
 	}
 
@@ -72,13 +66,15 @@ export class Projects {
 		const places = new Map<string, WorkspaceId>();
 		for (const [key, { workspace }] of this.#links.entries()) {
 			const live = this.#live.get(workspace);
-			if (live !== undefined) places.set(key, live.workspace);
+			if (live !== undefined) {
+				places.set(key, live.workspace);
+			}
 		}
 		return places;
 	}
 
 	/** Every project this Pi ever shared, by key, live or not. */
-	async known(): Promise<[string, WorkspaceId][]> {
+	async known(): Promise<Array<[string, WorkspaceId]>> {
 		await this.#links.load();
 		return [...this.#links.entries()].map(([key, { workspace }]) => [key, workspace as WorkspaceId]);
 	}
@@ -88,7 +84,7 @@ export class Projects {
 		return this.#links.drop(key);
 	}
 
-	async pass(shared: Shared, live: readonly Local[], context: Context): Promise<void> {
+	async pass(shared: Shared, live: ReadonlyArray<Local>, context: Context): Promise<void> {
 		const { device, peer } = this.#settings;
 		await this.#links.load();
 		this.#live = new Map(live.map((project) => [project.workspace, project]));
@@ -102,14 +98,18 @@ export class Projects {
 				const location = await this.#startOf(workspace, context);
 				place = location === null ? null : await this.placeOf(location, context);
 			} catch (error) {
-				if (context.abortSignal?.aborted) throw error;
+				if (context.abortSignal?.aborted) {
+					throw error;
+				}
 				// Just deleted, or its machine's plugin is loading: unknown now, so nothing new is made this pass.
 				unknown = true;
 				continue;
 			}
-			if (place === null) continue;
+			if (place === null) {
+				continue;
+			}
 			here.set(textOf(place), workspace);
-			const twin = Object.keys(theirs).find((key) => textOf(theirs[key]!.place) === textOf(place));
+			const twin = Object.keys(theirs).find((key) => textOf(theirs[key].place) === textOf(place));
 			const old = this.#links.find((link) => link.workspace === workspace);
 			// Both had it before they met, each under a key of its own: the first by name stays, on both.
 			const key = [old, twin].filter((one) => one !== undefined).sort()[0] ?? randomBytes(12).toString("hex");
@@ -118,22 +118,34 @@ export class Projects {
 				title,
 				at: old === undefined && twin !== undefined ? 0 : Date.now(),
 			};
-			if (link.title !== title) link = { workspace, title, at: Date.now() };
+			if (link.title !== title) {
+				link = { workspace, title, at: Date.now() };
+			}
 			const other = theirs[key] ?? (twin === undefined ? undefined : theirs[twin]);
 			if (other !== undefined && other.at > link.at) {
-				if (other.title !== title) await this.#retitle(workspace, other.title, context);
+				if (other.title !== title) {
+					await this.#retitle(workspace, other.title, context);
+				}
 				link = { workspace, title: other.title, at: other.at };
 			}
-			if (old !== undefined && old !== key) await this.#links.drop(old);
+			if (old !== undefined && old !== key) {
+				await this.#links.drop(old);
+			}
 			await this.#links.set(key, link);
 			mine[key] = { title: link.title, at: link.at, place };
 		}
 		for (const [key, head] of Object.entries(theirs)) {
 			// Linked and not live: archived or deleted here, which stays this Pi's choice.
-			if (this.#links.get(key) !== undefined || here.has(textOf(head.place))) continue;
-			if (unknown) break;
+			if (this.#links.get(key) !== undefined || here.has(textOf(head.place))) {
+				continue;
+			}
+			if (unknown) {
+				break;
+			}
 			const location = await this.locationOf(head.place, context);
-			if (location === undefined) continue;
+			if (location === undefined) {
+				continue;
+			}
 			await this.#tried(key, context, async () => {
 				const workspace = await this.#make(head, location, context);
 				await this.#links.set(key, { workspace, title: head.title, at: head.at });
@@ -141,18 +153,25 @@ export class Projects {
 				mine[key] = head;
 			});
 		}
-		if (unknown) return;
+		if (unknown) {
+			return;
+		}
 		await shared.publishProjects(device, mine, context);
 	}
 
 	/** `location` as both Pis can name it; `null` for a machine only this Pi knows. */
 	async placeOf({ machine, folder }: Location, context: Context): Promise<Place | null> {
 		const { device, peer } = this.#settings;
-		if (machine === this.#peerMachine) return { kind: "device", device: peer, folder };
+		if (machine === this.#peerMachine) {
+			return { kind: "device", device: peer, folder };
+		}
 		return this.#runtime.host.root(async (root) => {
-			if (machine === (await root.get(OneThing, { kind: ThisDevice.name })).thing.value)
+			if (machine === (await root.get(OneThing, { kind: ThisDevice.name })).thing.value) {
 				return { kind: "device", device, folder };
-			if ((await (await root.get(Things, {})).kindOf({ thing: machine }, root)) !== SPRITE) return null;
+			}
+			if ((await (await root.get(Things, {})).kindOf({ thing: machine }, root)) !== SPRITE) {
+				return null;
+			}
 			const address = await (await root.get(SpriteMachines, {})).addressOf({ machine }, root);
 			return address === null ? null : { kind: "sprite", ...address, folder };
 		}, within(context));
@@ -164,8 +183,9 @@ export class Projects {
 		const shared = this.#peerMachine;
 		const folder = place.folder as FolderPath;
 		if (place.kind === "device") {
-			if (place.device !== device)
+			if (place.device !== device) {
 				return shared === undefined ? undefined : { machine: shared as MachineId, folder };
+			}
 			const own = await this.#runtime.host.root(
 				async (root) => (await root.get(OneThing, { kind: ThisDevice.name })).thing.value,
 				within(context),
@@ -199,12 +219,16 @@ export class Projects {
 
 	/** Runs `step`, unless it failed a moment ago; a failure is reported and tried again later. */
 	async #tried(key: string, context: Context, step: () => Promise<void>): Promise<void> {
-		if ((this.#waiting.get(key) ?? 0) > Date.now()) return;
+		if ((this.#waiting.get(key) ?? 0) > Date.now()) {
+			return;
+		}
 		try {
 			await step();
 			this.#waiting.delete(key);
 		} catch (error) {
-			if (context.abortSignal?.aborted) throw error;
+			if (context.abortSignal?.aborted) {
+				throw error;
+			}
 			this.#waiting.set(key, Date.now() + AGAIN_MS);
 			reportError(`session-sync: ${key} can't be attached here; trying again in 5 minutes`, error, context);
 		}

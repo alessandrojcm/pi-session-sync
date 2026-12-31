@@ -31,7 +31,7 @@ export class Shared {
 	}
 
 	/** Reads what `devices` published since the last time; everything below answers from it. */
-	async refresh(devices: readonly string[], context: Context): Promise<void> {
+	async refresh(devices: ReadonlyArray<string>, context: Context): Promise<void> {
 		await Promise.all(devices.map((device) => this.#of(device).refresh(context.abortSignal)));
 	}
 
@@ -41,7 +41,7 @@ export class Shared {
 	}
 
 	/** The names `device` published. */
-	names(device: string): string[] {
+	names(device: string): Array<string> {
 		return this.#of(device)
 			.paths()
 			.filter((path) => path.endsWith(`/${HEAD}`))
@@ -127,7 +127,9 @@ export class Shared {
 		context: Context,
 	): Promise<void> {
 		const files = this.#of(device);
-		if (body !== undefined) await files.putBytes(`${name}/${head.version}.gz`, body, context.abortSignal);
+		if (body !== undefined) {
+			await files.putBytes(`${name}/${head.version}.gz`, body, context.abortSignal);
+		}
 		const hashes = Object.values(head.extras?.things ?? {}).map(({ text }) => text);
 		const lines = await this.#putTexts(device, name, hashes, texts, context);
 		const kept = [HEAD, `${head.version}.gz`, ...hashes.map((hash) => `${hash}.txt`)];
@@ -149,7 +151,7 @@ export class Shared {
 	async #putTexts(
 		device: string,
 		folder: string,
-		hashes: readonly string[],
+		hashes: ReadonlyArray<string>,
 		texts: Pick<Texts, "get">,
 		context: Context,
 	): Promise<Record<string, string>> {
@@ -158,11 +160,18 @@ export class Shared {
 		const lines: Record<string, string> = {};
 		for (const hash of new Set(hashes)) {
 			const path = `${folder}/${hash}.txt`;
-			if (there.has(path)) continue;
+			if (there.has(path)) {
+				continue;
+			}
 			const text = await texts.get(hash);
-			if (text === undefined) throw new Error("session-sync: a text to publish is missing");
-			if (text.length <= INLINE) lines[path] = text;
-			else await files.putBytes(path, new TextEncoder().encode(text), context.abortSignal);
+			if (text === undefined) {
+				throw new Error("session-sync: a text to publish is missing");
+			}
+			if (text.length <= INLINE) {
+				lines[path] = text;
+			} else {
+				await files.putBytes(path, new TextEncoder().encode(text), context.abortSignal);
+			}
 		}
 		return lines;
 	}

@@ -5,25 +5,14 @@ import { Markdown } from "@earendil-works/elanor-markdown/react";
 import { Button, Message } from "@earendil-works/elanor-react";
 import { uuidv7 } from "@earendil-works/pi-roam/v1";
 import type { SendPart } from "@earendil-works/pi-roam/v1/sessions";
-import { type Held, useAction, useHeld, useMessages } from "@earendil-works/pi-roam/v1/web";
-import {
-	Composer,
-	type ComposerHandle,
-	type ComposerProps,
-	type SessionComposerProps,
-	WorkingMark,
-} from "@earendil-works/pi-roam/v1/web/transcript";
-import {
-	type ComponentType,
-	createContext,
-	use,
-	useCallback,
-	useImperativeHandle,
-	useLayoutEffect,
-	useMemo,
-	useRef,
-} from "react";
-import { type Item, OtherPi, type Turn } from "./contract.ts";
+import { useAction, useHeld, useMessages } from "@earendil-works/pi-roam/v1/web";
+import type { Held } from "@earendil-works/pi-roam/v1/web";
+import { Composer, WorkingMark } from "@earendil-works/pi-roam/v1/web/transcript";
+import type { ComposerHandle, ComposerProps, SessionComposerProps } from "@earendil-works/pi-roam/v1/web/transcript";
+import { createContext, use, useCallback, useImperativeHandle, useLayoutEffect, useMemo, useRef } from "react";
+import type { ComponentType } from "react";
+import { OtherPi } from "./contract.ts";
+import type { Item, Turn } from "./contract.ts";
 import { messages } from "./messages.ts";
 import styles from "./web.module.css";
 
@@ -47,9 +36,13 @@ export function askingFirst(BuiltIn: ComponentType<ComposerProps>): ComponentTyp
 			async (parts, how, ctx, handOver) => {
 				// Not known in a moment (this server's own answer): sent as it would be without the other Pi.
 				const free = how.to === "people" || other === undefined || (await other.claim({}, ctx).catch(() => true));
-				if (free) return send(parts, how, ctx, handOver);
+				if (free) {
+					return send(parts, how, ctx, handOver);
+				}
 				// Files and other mentions are looked up by the session they are sent to, which is busy.
-				if (parts.some((part) => typeof part !== "string")) throw new Error(t("taken"));
+				if (parts.some((part) => typeof part !== "string")) {
+					throw new Error(t("taken"));
+				}
 				return other.say({ id: uuidv7(), text: parts.join("") }, ctx);
 			},
 			[other, send, t],
@@ -65,12 +58,13 @@ export function withOtherPi(BuiltIn: ComponentType<SessionComposerProps>): Compo
 		const held = hold.kind === "ready" ? hold.held : undefined;
 		const turn = held?.data.turn ?? null;
 		// A message that waited goes out in a moment: the field stays until it is in the transcript.
-		if (held === undefined || (turn === null && held.data.waiting.length === 0) || props.conversation !== "1")
+		if (held === undefined || (turn === null && held.data.waiting.length === 0) || props.conversation !== "1") {
 			return (
 				<Asked.Provider value={held?.plain}>
 					<BuiltIn {...props} />
 				</Asked.Provider>
 			);
+		}
 		return <Remote {...props} held={held} turn={turn} />;
 	};
 }
@@ -92,7 +86,7 @@ function Remote({
 		pickModel: () => {},
 	}));
 	const send = useCallback(
-		(parts: readonly SendPart[], _how: unknown, ctx: Parameters<typeof held.plain.say>[1]) => {
+		(parts: ReadonlyArray<SendPart>, _how: unknown, ctx: Parameters<typeof held.plain.say>[1]) => {
 			const text = parts.map((part) => (typeof part === "string" ? part : `@${part.label}`)).join("");
 			return held.plain.say({ id: uuidv7(), text }, ctx);
 		},
@@ -158,9 +152,13 @@ function Happening({ turn }: { readonly turn: Turn }) {
 	const box = useRef<HTMLDivElement>(null);
 	const follows = useRef(true);
 	useLayoutEffect(() => {
-		if (follows.current && box.current !== null) box.current.scrollTop = box.current.scrollHeight;
+		if (follows.current && box.current !== null) {
+			box.current.scrollTop = box.current.scrollHeight;
+		}
 	});
-	if (turn.items.length === 0) return null;
+	if (turn.items.length === 0) {
+		return null;
+	}
 	return (
 		<section
 			aria-label={t("live", turn.device)}

@@ -3,14 +3,12 @@
 import { randomBytes } from "node:crypto";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { type ChordStore, type Context, reportError } from "@earendil-works/pi-roam/v1";
-import {
-	FileSyncStateStore,
-	NodeExecutionEnv,
-	type SessionSyncUploader,
-	uploadSession,
-} from "@earendil-works/pi-roam/v1/worker";
-import { type Now, nowOf, type Said, type Sent, turnsOf } from "./slots.ts";
+import { reportError } from "@earendil-works/pi-roam/v1";
+import type { ChordStore, Context } from "@earendil-works/pi-roam/v1";
+import { FileSyncStateStore, NodeExecutionEnv, uploadSession } from "@earendil-works/pi-roam/v1/worker";
+import type { SessionSyncUploader } from "@earendil-works/pi-roam/v1/worker";
+import { nowOf, turnsOf } from "./slots.ts";
+import type { Now, Said, Sent } from "./slots.ts";
 import { SENT } from "./store-file.ts";
 import type { Streams } from "./streams.ts";
 
@@ -69,15 +67,18 @@ export class Turns {
 			// Asked before the send, so what ended the work is in it.
 			const goes = await working();
 			// Kept before it is told: a turn that ended while the service was away did end.
-			if (!goes) await this.#save({ ...this.#sent!, over: true });
+			if (!goes) {
+				await this.#save({ ...this.#sent!, over: true });
+			}
 			try {
 				if (!begun) {
 					await this.#begin(context);
 					begun = true;
 				}
 				const sent = await this.#flush(context);
-				if (sent) last = Date.now();
-				else if (goes && Date.now() - last >= this.#aliveMs) {
+				if (sent) {
+					last = Date.now();
+				} else if (goes && Date.now() - last >= this.#aliveMs) {
 					await this.#say({ at: Date.now(), alive: true }, signal);
 					last = Date.now();
 				}
@@ -88,11 +89,17 @@ export class Turns {
 				}
 				failed = false;
 			} catch (error) {
-				if (signal?.aborted) return;
-				if (!failed) reportError("session-sync: a turn isn't sent; trying again", error, context);
+				if (signal?.aborted) {
+					return;
+				}
+				if (!failed) {
+					reportError("session-sync: a turn isn't sent; trying again", error, context);
+				}
 				failed = true;
 				// The service was away: a turn nobody could follow needs no end.
-				if (!goes) return;
+				if (!goes) {
+					return;
+				}
 				await pause(AGAIN_MS, undefined, signal);
 				continue;
 			}
@@ -104,7 +111,9 @@ export class Turns {
 	async #begin(context: Context): Promise<void> {
 		const signal = context.abortSignal;
 		await this.#store.setOutbox(true, context);
-		if (this.#sent!.bytes > LONG || !(await this.#there(signal))) await this.#anew(signal);
+		if (this.#sent!.bytes > LONG || !(await this.#there(signal))) {
+			await this.#anew(signal);
+		}
 		await this.#tell(true, signal);
 	}
 
@@ -124,7 +133,9 @@ export class Turns {
 		const before = this.#sent!;
 		await this.#save({ ...before, turns: randomBytes(12).toString("hex"), bytes: 0, blobs: [] });
 		await this.#streams.create(turnsOf(this.#device, this.#sent!.turns), signal);
-		for (const old of [turnsOf(this.#device, before.turns), ...before.blobs]) await this.#streams.remove(old, signal);
+		for (const old of [turnsOf(this.#device, before.turns), ...before.blobs]) {
+			await this.#streams.remove(old, signal);
+		}
 	}
 
 	/** Sends what was saved since the last send; whether there was any. */
@@ -138,9 +149,13 @@ export class Turns {
 				state: this.#state,
 				context,
 			});
-			if (result.type === "uploaded" || result.type === "idle") return result.type === "uploaded";
+			if (result.type === "uploaded" || result.type === "idle") {
+				return result.type === "uploaded";
+			}
 			// The store isn't what was sent any more (a power loss took its last changes): from the start.
-			if (tries > 0) throw new Error(`session-sync: a session's changes can't be sent: ${result.type}`);
+			if (tries > 0) {
+				throw new Error(`session-sync: a session's changes can't be sent: ${result.type}`);
+			}
 			await this.#anew(context.abortSignal);
 			await this.#tell(true, context.abortSignal);
 		}
@@ -148,12 +163,15 @@ export class Turns {
 
 	readonly #uploader: SessionSyncUploader = {
 		putBatch: async (_turns, after, to, device, body, context, options) => {
-			const pieces: Uint8Array[] = [];
-			for await (const piece of body) pieces.push(piece);
+			const pieces: Array<Uint8Array> = [];
+			for await (const piece of body) {
+				pieces.push(piece);
+			}
 			const bytes = Buffer.concat(pieces);
 			let packed: { data: string } | { blob: string } = { data: "" };
-			if (bytes.length <= INLINE) packed = { data: bytes.toString("base64") };
-			else {
+			if (bytes.length <= INLINE) {
+				packed = { data: bytes.toString("base64") };
+			} else {
 				packed = { blob: `${this.#device}/turns/${this.#sent!.turns}-${after}` };
 				await this.#streams.put(packed.blob, bytes, context.abortSignal);
 			}
@@ -205,7 +223,9 @@ function pause(ms: number, early: Promise<void> | undefined, signal: AbortSignal
 		};
 		const timer = setTimeout(done, ms);
 		signal?.addEventListener("abort", done, { once: true });
-		if (signal?.aborted) done();
+		if (signal?.aborted) {
+			done();
+		}
 		void early?.then(done);
 	});
 }

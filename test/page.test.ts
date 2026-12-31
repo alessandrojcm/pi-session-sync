@@ -3,10 +3,12 @@
 import assert from "node:assert/strict";
 import { join } from "node:path";
 import { after, before, it } from "node:test";
-import { BACKGROUND_CONTEXT as context, type SessionId, SIGN_IN_STORAGE } from "@earendil-works/pi-roam/v1";
+import { BACKGROUND_CONTEXT as context, SIGN_IN_STORAGE } from "@earendil-works/pi-roam/v1";
+import type { SessionId } from "@earendil-works/pi-roam/v1";
 import { SignIns } from "@earendil-works/pi-roam/v1/server/sign-in";
 import { BROWSER_SKIP, Browser, DESKTOP, PHONE } from "@earendil-works/pi-roam/v1/testing";
-import { begin, end, fly, heard, mac, make, named, type Pi, settle, talk } from "./pis.ts";
+import { begin, end, fly, heard, mac, make, named, settle, talk } from "./pis.ts";
+import type { Pi } from "./pis.ts";
 
 const slow = `\u0001call bash ${JSON.stringify({ command: "sleep 3; echo slept" })}`;
 const SCRIPT = ["The first answer.", slow, "## Slept well\n\nIt took **six seconds**:\n\n- one\n- two"];
@@ -15,7 +17,9 @@ const SHOTS = process.env.SHOTS;
 
 let page: Browser | undefined;
 before(async () => {
-	if (BROWSER_SKIP === false) await begin([], SCRIPT);
+	if (BROWSER_SKIP === false) {
+		await begin([], SCRIPT);
+	}
 });
 after(async () => {
 	await page?.close();
@@ -23,7 +27,9 @@ after(async () => {
 });
 
 const shot = async (name: string) => {
-	if (SHOTS !== undefined) await page!.screenshot(join(SHOTS, `${name}.png`));
+	if (SHOTS !== undefined) {
+		await page!.screenshot(join(SHOTS, `${name}.png`));
+	}
 };
 
 async function open(pi: Pi, session: SessionId): Promise<Browser> {
@@ -79,7 +85,8 @@ it("shows the turn, keeps what is written for after it, and goes on here", { ski
 	await page.wait(`!document.querySelector("[data-session-sync-turn]") && document.querySelector("[data-composer]")`);
 	await shot("4-after");
 	const text = await page.text("body");
-	for (const once of ["How did you sleep?", "Slept well", "And now on fly"])
+	for (const once of ["How did you sleep?", "Slept well", "And now on fly"]) {
 		assert.equal(text.split(once).length, 2, `${once} once in:\n${text}`);
+	}
 	assert.equal((await heard(mac, onMac, "fly answer 1")).at(-2), "And now on fly");
 });

@@ -51,7 +51,9 @@ export default defineFacet((host) => {
 							await sender.send(working, ctx);
 							await outgoing.ended(ctx).catch(() => {});
 						} finally {
-							if (!ctx.abortSignal?.aborted) sending.set(0);
+							if (!ctx.abortSignal?.aborted) {
+								sending.set(0);
+							}
 						}
 						continue;
 					}

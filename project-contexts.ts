@@ -14,11 +14,11 @@ import {
 	opt,
 	plugin,
 	SessionId,
-	type Static,
 	str,
 	ThingId,
 	union,
 } from "@earendil-works/pi-roam/v1";
+import type { Static } from "@earendil-works/pi-roam/v1";
 
 /** A file or folder on a machine. */
 const At = obj({ machine: str(), path: str() });

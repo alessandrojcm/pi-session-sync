@@ -1,16 +1,13 @@
 // What the server answers the plugin's workers and pages (`contract.ts`).
 
-import {
-	type Admission,
-	type AdmitSelf,
-	allow,
-	constant,
-	deny,
-	type FacetHost,
-	forbidden,
-	type PiRoamPrincipal,
-	type SessionId,
-	type Watchable,
+import { allow, constant, deny, forbidden } from "@earendil-works/pi-roam/v1";
+import type {
+	Admission,
+	AdmitSelf,
+	FacetHost,
+	PiRoamPrincipal,
+	SessionId,
+	Watchable,
 } from "@earendil-works/pi-roam/v1";
 import { callerKey, SessionAccess } from "@earendil-works/pi-roam/v1/server";
 import { OtherPi, Outgoing } from "./contract.ts";
@@ -62,8 +59,9 @@ export function serveOtherPi(host: FacetHost<PiRoamPrincipal>, desk: Desk): void
 				return while_(ctx.abortSignal, stop);
 			});
 			const person = () => {
-				if (principal.kind !== "person" || !sends)
+				if (principal.kind !== "person" || !sends) {
 					throw forbidden("session-sync: this session is read only for you");
+				}
 				return principal;
 			};
 			return {
@@ -100,8 +98,12 @@ function letIn(
 	principal: PiRoamPrincipal,
 	self: AdmitSelf,
 ): Watchable<Admission<{ sends: boolean }>> {
-	if (principal.kind === "server") return constant(allow({ sends: false }));
-	if (principal.kind !== "person") return constant(deny("session-sync: people only"));
+	if (principal.kind === "server") {
+		return constant(allow({ sends: false }));
+	}
+	if (principal.kind !== "person") {
+		return constant(deny("session-sync: people only"));
+	}
 	const { answer } = self.get(SessionAccess, { session, callerKey: callerKey(principal) });
 	return self.derive([answer], ([given]) =>
 		given === null ? deny("session-sync: no access to this session") : allow({ sends: given.ticks.includes("send") }),
@@ -111,7 +113,9 @@ function letIn(
 /** Until `signal` aborts, then `stop`. */
 async function while_(signal: AbortSignal | undefined, stop: () => void): Promise<void> {
 	await new Promise<void>((resolve) => {
-		if (signal?.aborted) resolve();
+		if (signal?.aborted) {
+			resolve();
+		}
 		signal?.addEventListener("abort", () => resolve(), { once: true });
 	});
 	stop();

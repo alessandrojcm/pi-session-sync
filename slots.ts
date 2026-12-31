@@ -38,7 +38,7 @@ export const turnsOf = (device: string, turns: string) => `${device}/turns/${tur
 export type Sent = {
 	readonly turns: string;
 	readonly bytes: number;
-	readonly blobs: readonly string[];
+	readonly blobs: ReadonlyArray<string>;
 	readonly turn: string;
 	readonly over: boolean;
 };

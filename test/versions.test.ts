@@ -1,9 +1,10 @@
 // What a Pi decides, for every way two copies of a session can stand to each other.
 import assert from "node:assert/strict";
 import { it } from "node:test";
-import { decide, type Head } from "../versions.ts";
+import { decide } from "../versions.ts";
+import type { Head } from "../versions.ts";
 
-const head = (version: string, ...before: string[]): Head => ({
+const head = (version: string, ...before: Array<string>): Head => ({
 	version,
 	before,
 	by: "a",
@@ -32,7 +33,10 @@ it("lets exactly one of two Pis split when both published", () => {
 	assert.equal(as("b", head("3", "1"), false, head("2", "1")), "split");
 });
 it("gives way with a version that brings no transcript of its own", () => {
-	const light = (version: string, content: string, ...before: string[]) => ({ ...head(version, ...before), content });
+	const light = (version: string, content: string, ...before: Array<string>) => ({
+		...head(version, ...before),
+		content,
+	});
 	// Both changed only a title or a note: one of them takes the other's.
 	assert.equal(as("a", light("2", "1", "1"), false, light("3", "1", "1")), "nothing");
 	assert.equal(as("b", light("3", "1", "1"), false, light("2", "1", "1")), "pull");
@@ -45,7 +49,10 @@ it("gives way with a version that brings no transcript of its own", () => {
 	assert.equal(as("a", light("2", "1", "1"), true, head("3", "1")), "split");
 });
 it("never splits over a title or a note, also while a session goes on here", () => {
-	const light = (version: string, content: string, ...before: string[]) => ({ ...head(version, ...before), content });
+	const light = (version: string, content: string, ...before: Array<string>) => ({
+		...head(version, ...before),
+		content,
+	});
 	assert.equal(as("a", head("1"), true, light("2", "1", "1")), "pull");
 	assert.equal(as("b", head("1"), true, light("2", "1", "1")), "pull");
 	// Both changed one, and one of them went on.

@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { after, before, it } from "node:test";
-import { type SessionId, uuidv7 } from "@earendil-works/pi-roam/v1";
+import { uuidv7 } from "@earendil-works/pi-roam/v1";
+import type { SessionId } from "@earendil-works/pi-roam/v1";
 import { OtherPi } from "../contract.ts";
 import {
 	as,
@@ -17,11 +18,11 @@ import {
 	mac,
 	make,
 	named,
-	type Pi,
 	sessions,
 	settle,
 	talk,
 } from "./pis.ts";
+import type { Pi } from "./pis.ts";
 
 const slow = (seconds: number) =>
 	`\u0001call bash ${JSON.stringify({ command: `[ -e slow ] && sleep 90; sleep ${seconds}; echo slept` })}`;
@@ -30,7 +31,7 @@ const SCRIPT = ["first answer", slow(3), "slept well"];
 before(() => begin([], SCRIPT));
 after(end);
 
-const there = <T>(pi: Pi, session: SessionId, fn: (other: { turn: string | undefined; waiting: string[] }) => T) =>
+const there = <T>(pi: Pi, session: SessionId, fn: (other: { turn: string | undefined; waiting: Array<string> }) => T) =>
 	as(pi, async (ctx) => {
 		const other = await ctx.get(OtherPi, { session });
 		return fn({ turn: other.turn.value?.state, waiting: other.waiting.value.map(({ text }) => text) });
@@ -83,8 +84,11 @@ it("lets the first of two start who send at once, and the other one's message wa
 		as(pi, async (ctx) => {
 			const other = await ctx.get(OtherPi, { session });
 			// As the page's field does.
-			if (await other.claim({}, ctx)) await talk(pi, session, text).catch(() => {});
-			else await other.say({ id: uuidv7(), text }, ctx);
+			if (await other.claim({}, ctx)) {
+				await talk(pi, session, text).catch(() => {});
+			} else {
+				await other.say({ id: uuidv7(), text }, ctx);
+			}
 		});
 	await Promise.all([send(mac, onMac, "from the mac"), send(fly, onFly, "from fly")]);
 	for (const text of ["from the mac", "from fly"]) {
@@ -93,8 +97,9 @@ it("lets the first of two start who send at once, and the other one's message wa
 	}
 	await settle();
 	assert.deepEqual(await talk(mac, onMac), await talk(fly, onFly));
-	for (const pi of [mac, fly])
+	for (const pi of [mac, fly]) {
 		assert.equal((await sessions(pi)).filter(({ name }) => name.startsWith("At once")).length, 1);
+	}
 });
 
 it("brings everything once the service is back", async () => {
@@ -149,10 +154,11 @@ it("keeps both when the other Pi had ended its turn while it was away", async ()
 	await as(fly, async (ctx) => (await ctx.get(OtherPi, { session: onFly })).goOn(ctx));
 	await heard(fly, onFly, "slept well");
 	back();
-	for (const pi of [fly, mac])
+	for (const pi of [fly, mac]) {
 		await eventually(
 			() => sessions(pi),
 			(all) => all.filter(({ name }) => name.startsWith("Late")).length === 2,
 			"both versions",
 		);
+	}
 });

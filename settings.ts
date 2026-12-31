@@ -3,7 +3,8 @@
 
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { int, obj, opt, type Static, str } from "@earendil-works/pi-roam/v1";
+import { int, obj, opt, str } from "@earendil-works/pi-roam/v1";
+import type { Static } from "@earendil-works/pi-roam/v1";
 import { checkValue } from "@earendil-works/pi-roam/v1/server";
 
 /** A Pi's name: one path segment of its streams. */
@@ -34,14 +35,22 @@ export type Settings = Static<typeof Settings>;
 export async function settingsIn(home: string): Promise<Settings | undefined> {
 	const file = join(home, ".config", "pi", "session-sync.json");
 	const text = await readFile(file, "utf8").catch((error: NodeJS.ErrnoException) => {
-		if (error.code === "ENOENT") return undefined;
+		if (error.code === "ENOENT") {
+			return undefined;
+		}
 		throw error;
 	});
-	if (text === undefined) return undefined;
+	if (text === undefined) {
+		return undefined;
+	}
 	const settings: unknown = JSON.parse(text);
 	const wrong = checkValue(Settings, settings);
-	if (wrong !== undefined) throw new Error(`session-sync: ${file}: ${wrong}`);
+	if (wrong !== undefined) {
+		throw new Error(`session-sync: ${file}: ${wrong}`);
+	}
 	const { device, peer } = settings as Settings;
-	if (device === peer) throw new Error(`session-sync: ${file}: the two Pis need two names`);
+	if (device === peer) {
+		throw new Error(`session-sync: ${file}: the two Pis need two names`);
+	}
 	return settings as Settings;
 }

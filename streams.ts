@@ -10,7 +10,7 @@ import { Bell } from "./bell.ts";
 export type StreamSettings = { readonly url: string; readonly token: string; readonly key: string };
 
 /** What a read found, and where the next one goes on; `value` items in the order they were appended. */
-export type Page<T> = { readonly items: readonly T[]; readonly next: string };
+export type Page<T> = { readonly items: ReadonlyArray<T>; readonly next: string };
 
 /** The service answered something else than asked for. */
 export class StreamError extends Error {
@@ -46,33 +46,41 @@ export class Streams {
 	}
 
 	/** Makes the log `name` if it isn't there. */
-	async create(name: string, signal?: AbortSignal | undefined): Promise<void> {
+	async create(name: string, signal?: AbortSignal): Promise<void> {
 		await this.#ask("PUT", name, { type: "application/json", ok: [200, 201], signal });
 	}
 
-	async exists(name: string, signal?: AbortSignal | undefined): Promise<boolean> {
+	async exists(name: string, signal?: AbortSignal): Promise<boolean> {
 		return (await this.#ask("HEAD", name, { ok: [200, 404, 410], signal })).status === 200;
 	}
 
 	/** Appends `items` to the log `name`, all or none; made when it isn't there. */
-	async append(name: string, items: readonly unknown[], signal?: AbortSignal | undefined): Promise<void> {
-		if (items.length === 0) return;
+	async append(name: string, items: ReadonlyArray<unknown>, signal?: AbortSignal): Promise<void> {
+		if (items.length === 0) {
+			return;
+		}
 		const body = JSON.stringify(await Promise.all(items.map((item) => this.#seal(name, item))));
-		const send = (ok: number[]) => this.#ask("POST", name, { type: "application/json", body, ok, signal });
-		if ((await send([200, 204, 404])).status !== 404) return;
+		const send = (ok: Array<number>) => this.#ask("POST", name, { type: "application/json", body, ok, signal });
+		if ((await send([200, 204, 404])).status !== 404) {
+			return;
+		}
 		await this.create(name, signal);
 		await send([200, 204]);
 	}
 
 	/** What the log `name` has after `from`; `undefined` where there is no such log. */
-	async read<T>(name: string, from: string = START, signal?: AbortSignal | undefined): Promise<Page<T> | undefined> {
-		const items: T[] = [];
+	async read<T>(name: string, from: string = START, signal?: AbortSignal): Promise<Page<T> | undefined> {
+		const items: Array<T> = [];
 		for (let next = from; ;) {
 			const answer = await this.#ask("GET", name, { query: { offset: next }, ok: [200, 404, 410], signal });
-			if (answer.status !== 200) return undefined;
+			if (answer.status !== 200) {
+				return undefined;
+			}
 			const page = await this.#page<T>(name, answer);
 			items.push(...page.items);
-			if (page.next === next || answer.headers.has("stream-up-to-date")) return { items, next: page.next };
+			if (page.next === next || answer.headers.has("stream-up-to-date")) {
+				return { items, next: page.next };
+			}
 			next = page.next;
 		}
 	}
@@ -91,7 +99,9 @@ export class Streams {
 				// Waited for from before the read: what comes in between rings too.
 				const rung = this.#bell.next(name, ends);
 				const page = await this.read<T>(name, from, signal);
-				if (page === undefined || page.items.length > 0) return page;
+				if (page === undefined || page.items.length > 0) {
+					return page;
+				}
 				await rung;
 				return signal.aborted ? page : await this.read<T>(name, from, signal);
 			} finally {
@@ -101,7 +111,9 @@ export class Streams {
 		const query = { offset: from, live: "long-poll", ...(cursor === undefined ? {} : { cursor }) };
 		const answer = await this.#ask("GET", name, { query, ok: [200, 204, 404, 410], signal, live: true });
 		this.#bell.none();
-		if (answer.status >= 400) return undefined;
+		if (answer.status >= 400) {
+			return undefined;
+		}
 		const page = answer.status === 204 ? { items: [], next: from } : await this.#page<T>(name, answer);
 		return { ...page, cursor: answer.headers.get("stream-cursor") ?? undefined };
 	}
@@ -111,18 +123,23 @@ export class Streams {
 		const line = await this.#bell.up().catch(() => false);
 		const over = AbortSignal.any([signal, AbortSignal.timeout(line ? RUNG_MS : ms)]);
 		// Without a line, the time is waited out.
-		if (!line)
+		if (!line) {
 			return new Promise((resolve) => {
 				over.addEventListener("abort", () => resolve(), { once: true });
-				if (over.aborted) resolve();
+				if (over.aborted) {
+					resolve();
+				}
 			});
+		}
 		const rung = this.#bell.next(name, over);
 		// Made since it was looked for: there is nothing to wait for.
-		if (!(await this.exists(name, signal).catch(() => false))) await rung;
+		if (!(await this.exists(name, signal).catch(() => false))) {
+			await rung;
+		}
 	}
 
 	/** Resolves once something came to one of `names`, or the line that says so went down. */
-	async rings(names: readonly string[], signal: AbortSignal): Promise<void> {
+	async rings(names: ReadonlyArray<string>, signal: AbortSignal): Promise<void> {
 		const over = new AbortController();
 		const ends = AbortSignal.any([signal, over.signal]);
 		await Promise.race(names.map((name) => this.#bell.next(name, ends)));
@@ -130,44 +147,50 @@ export class Streams {
 	}
 
 	/** Equal to an earlier one while nothing came to `names` since; `undefined` when that isn't known. */
-	mark(names: readonly string[]): string | undefined {
+	mark(names: ReadonlyArray<string>): string | undefined {
 		return this.#bell.mark(names);
 	}
 
 	/** Puts `bytes` in the service as `name`, once: a blob's name is its content's. */
-	async put(name: string, bytes: Uint8Array, signal?: AbortSignal | undefined): Promise<void> {
+	async put(name: string, bytes: Uint8Array, signal?: AbortSignal): Promise<void> {
 		const type = "application/octet-stream";
 		// A blob cut off by a crash is there in part: made anew.
 		await this.remove(name, signal);
 		await this.#ask("PUT", name, { type, ok: [200, 201], signal });
 		const sealed = this.#encrypt(name, bytes);
-		for (let at = 0; at < sealed.length; at += PIECE)
+		for (let at = 0; at < sealed.length; at += PIECE) {
 			await this.#ask("POST", name, { type, body: sealed.subarray(at, at + PIECE), ok: [200, 204], signal });
+		}
 	}
 
-	async get(name: string, signal?: AbortSignal | undefined): Promise<Uint8Array | undefined> {
-		const pieces: Uint8Array[] = [];
+	async get(name: string, signal?: AbortSignal): Promise<Uint8Array | undefined> {
+		const pieces: Array<Uint8Array> = [];
 		for (let next = START; ;) {
 			const answer = await this.#ask("GET", name, { query: { offset: next }, ok: [200, 404, 410], signal });
-			if (answer.status !== 200) return undefined;
+			if (answer.status !== 200) {
+				return undefined;
+			}
 			pieces.push(new Uint8Array(await answer.arrayBuffer()));
 			const after = answer.headers.get("stream-next-offset") ?? next;
-			if (after === next || answer.headers.has("stream-up-to-date"))
+			if (after === next || answer.headers.has("stream-up-to-date")) {
 				return this.#decrypt(name, Buffer.concat(pieces));
+			}
 			next = after;
 		}
 	}
 
-	async remove(name: string, signal?: AbortSignal | undefined): Promise<void> {
+	async remove(name: string, signal?: AbortSignal): Promise<void> {
 		await this.#ask("DELETE", name, { ok: [200, 204, 404, 410], signal });
 	}
 
 	async #page<T>(name: string, answer: Response): Promise<Page<T>> {
 		const text = await answer.text();
-		const sealed = (text === "" ? [] : JSON.parse(text)) as string[];
+		const sealed = (text === "" ? [] : JSON.parse(text)) as Array<string>;
 		const items = await Promise.all(sealed.map((item) => this.#open<T>(name, item)));
 		const next = answer.headers.get("stream-next-offset");
-		if (next === null) throw new Error("session-sync: the stream service gave no next offset");
+		if (next === null) {
+			throw new Error("session-sync: the stream service gave no next offset");
+		}
 		return { items, next };
 	}
 
@@ -187,7 +210,9 @@ export class Streams {
 	}
 
 	#decrypt(name: string, sealed: Buffer): Buffer {
-		if (sealed.length < NONCE + TAG) throw new Error(`session-sync: ${name} is cut off`);
+		if (sealed.length < NONCE + TAG) {
+			throw new Error(`session-sync: ${name} is cut off`);
+		}
 		const decipher = createDecipheriv("aes-256-gcm", this.#key, sealed.subarray(0, NONCE))
 			.setAAD(Buffer.from(name))
 			.setAuthTag(sealed.subarray(-TAG));
@@ -201,7 +226,7 @@ export class Streams {
 			readonly type?: string;
 			readonly body?: string | Uint8Array;
 			readonly query?: Record<string, string>;
-			readonly ok: readonly number[];
+			readonly ok: ReadonlyArray<number>;
 			readonly signal?: AbortSignal | undefined;
 			readonly live?: true;
 		},
@@ -214,7 +239,9 @@ export class Streams {
 			...(how.body === undefined ? {} : { body: how.body as BodyInit }),
 			signal: how.signal === undefined ? timeout : AbortSignal.any([how.signal, timeout]),
 		});
-		if (how.ok.includes(answer.status)) return answer;
+		if (how.ok.includes(answer.status)) {
+			return answer;
+		}
 		await answer.body?.cancel();
 		throw new StreamError(`${method} ${name}`, answer.status);
 	}

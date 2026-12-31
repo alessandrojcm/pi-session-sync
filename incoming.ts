@@ -4,16 +4,13 @@
 
 import { mkdir, open, rm } from "node:fs/promises";
 import { join } from "node:path";
-import {
-	BACKGROUND_CONTEXT,
-	type ChordStore,
-	type Context,
-	reportError,
-	sqliteBackend,
-} from "@earendil-works/pi-roam/v1";
-import { openNodeSqliteDatabase, pullSession, type SessionSyncStore } from "@earendil-works/pi-roam/v1/server";
+import { BACKGROUND_CONTEXT, reportError, sqliteBackend } from "@earendil-works/pi-roam/v1";
+import type { ChordStore, Context } from "@earendil-works/pi-roam/v1";
+import { openNodeSqliteDatabase, pullSession } from "@earendil-works/pi-roam/v1/server";
+import type { SessionSyncStore } from "@earendil-works/pi-roam/v1/server";
 import type { Turn } from "./contract.ts";
-import { type Now, nowOf, type Said, type Slot, turnsOf } from "./slots.ts";
+import { nowOf, turnsOf } from "./slots.ts";
+import type { Now, Said, Slot } from "./slots.ts";
 import { activity, snapshot } from "./store-file.ts";
 import type { Streams } from "./streams.ts";
 import { readTurn } from "./turn.ts";
@@ -66,7 +63,9 @@ export class Incoming {
 		try {
 			await lines<Now>(this.#streams, nowOf(this.#peer), signal, context, async (items) => {
 				// Only the last word on each session counts.
-				for (const now of new Map(items.map((item) => [item.session, item])).values()) this.#heard(now, context);
+				for (const now of new Map(items.map((item) => [item.session, item])).values()) {
+					this.#heard(now, context);
+				}
 			});
 		} finally {
 			clearInterval(look);
@@ -77,7 +76,9 @@ export class Incoming {
 
 	/** Says anew what the other Pi does, as this Pi's own sessions moved on or time passed; drops turns that are done. */
 	async refresh(): Promise<void> {
-		for (const [theirs, turn] of this.#turns) await this.#show(theirs, turn).catch(() => {});
+		for (const [theirs, turn] of this.#turns) {
+			await this.#show(theirs, turn).catch(() => {});
+		}
 	}
 
 	/** Whether the other Pi works in this Pi's `session`, or what it did there is still to arrive. */
@@ -90,21 +91,26 @@ export class Incoming {
 	/** Lets this Pi go on in `session` without the turn the other one is in; which one that was. */
 	dismiss(session: string): string | undefined {
 		let left: string | undefined;
-		for (const [theirs, turn] of this.#turns)
+		for (const [theirs, turn] of this.#turns) {
 			if (this.#here(theirs)?.session === session) {
 				turn.dismissed = true;
 				left = turn.turn;
 				this.#changed(session, null);
 			}
+		}
 		return left;
 	}
 
 	/** This Pi's `session` as the other Pi left it at entry `entry`, packed as a snapshot; `undefined` without it. */
 	async body(session: string, entry: number): Promise<Uint8Array | undefined> {
 		for (const [theirs, turn] of this.#turns) {
-			if (!turn.over || turn.shown?.entry !== entry || this.#here(theirs)?.session !== session) continue;
+			if (!turn.over || turn.shown?.entry !== entry || this.#here(theirs)?.session !== session) {
+				continue;
+			}
 			const taken = await snapshot(turn.file, this.#folder);
-			if (taken.activity.entry === entry && !taken.activity.working) return taken.body;
+			if (taken.activity.entry === entry && !taken.activity.working) {
+				return taken.body;
+			}
 		}
 		return undefined;
 	}
@@ -113,7 +119,9 @@ export class Incoming {
 		const old = this.#turns.get(now.session);
 		if (old !== undefined && old.turns === now.turns) {
 			// The turn left behind may go on for a moment before the other Pi learns of it.
-			if (now.working && now.turn !== old.turn) old.dismissed = false;
+			if (now.working && now.turn !== old.turn) {
+				old.dismissed = false;
+			}
 			old.turn = now.turn;
 			return;
 		}
@@ -122,24 +130,33 @@ export class Incoming {
 			void old.close();
 		}
 		// Over long ago: it came as a published version.
-		if (!now.working) return;
+		if (!now.working) {
+			return;
+		}
 		const turn = new Following(this.#streams, this.#peer, now, this.#folder);
 		this.#turns.set(now.session, turn);
 		void turn
 			.follow(context, async () => {
 				await this.#show(now.session, turn);
-				if (turn.over) this.#ended();
+				if (turn.over) {
+					this.#ended();
+				}
 			})
 			.catch((error) => {
-				if (!context.abortSignal?.aborted)
+				if (!context.abortSignal?.aborted) {
 					reportError(
 						"session-sync: a turn of the other Pi can't be shown; it comes once it ended",
 						error,
 						context,
 					);
-				if (this.#turns.get(now.session) === turn) this.#turns.delete(now.session);
+				}
+				if (this.#turns.get(now.session) === turn) {
+					this.#turns.delete(now.session);
+				}
 				const here = this.#here(now.session);
-				if (here !== undefined) this.#changed(here.session, null);
+				if (here !== undefined) {
+					this.#changed(here.session, null);
+				}
 			});
 	}
 
@@ -153,12 +170,16 @@ export class Incoming {
 	async #look(theirs: string, turn: Following): Promise<void> {
 		const here = this.#here(theirs);
 		// Not this Pi's yet, or arrived before: followed on, as the next turn goes on in the same stream.
-		if (here === undefined || turn.at === 0 || (turn.arrived && turn.over)) return;
+		if (here === undefined || turn.at === 0 || (turn.arrived && turn.over)) {
+			return;
+		}
 		const { entry } = await activity(here.file);
 		const read = readTurn(turn.file, entry);
 		turn.shown = { entry: read.entry };
 		turn.arrived = turn.over && entry >= read.entry;
-		if (turn.arrived || turn.dismissed) return this.#changed(here.session, null);
+		if (turn.arrived || turn.dismissed) {
+			return this.#changed(here.session, null);
+		}
 		const state = turn.over ? "arriving" : Date.now() - turn.heard > MISSED * this.#aliveMs ? "offline" : "working";
 		this.#changed(here.session, { device: this.#peer, state, ...read });
 	}
@@ -182,7 +203,7 @@ class Following {
 	readonly #streams: Streams;
 	readonly #peer: string;
 	readonly #end = new AbortController();
-	#slots: Slot[] = [];
+	#slots: Array<Slot> = [];
 	#store: ChordStore | undefined;
 
 	constructor(streams: Streams, peer: string, { turns, turn }: Now, folder: string) {
@@ -201,8 +222,9 @@ class Following {
 			this.heard = first ? Math.min(Date.now(), items.at(-1)?.at ?? 0) : Date.now();
 			first = false;
 			for (const item of items) {
-				if ("over" in item) this.over = true;
-				else if ("slot" in item) {
+				if ("over" in item) {
+					this.over = true;
+				} else if ("slot" in item) {
 					// A slot sent twice, its answer lost: the later one has all of the earlier.
 					this.#slots = [...this.#slots.filter(({ after }) => after !== item.slot.after), item.slot];
 					this.over = false;
@@ -218,14 +240,20 @@ class Following {
 		this.#end.abort();
 		await this.#store?.close(BACKGROUND_CONTEXT).catch(() => {});
 		this.#store = undefined;
-		for (const end of ["", "-wal", "-shm"]) await rm(`${this.file}${end}`, { force: true });
+		for (const end of ["", "-wal", "-shm"]) {
+			await rm(`${this.file}${end}`, { force: true });
+		}
 	}
 
 	/** Brings the copy up to the last slot. */
 	async #fold(context: Context): Promise<void> {
-		if ((this.#slots.at(-1)?.to ?? 0) <= this.at) return;
+		if ((this.#slots.at(-1)?.to ?? 0) <= this.at) {
+			return;
+		}
 		const had = this.at;
-		if (this.#store === undefined) await (await open(this.file, "wx", 0o600)).close();
+		if (this.#store === undefined) {
+			await (await open(this.file, "wx", 0o600)).close();
+		}
 		const { store, head } = await pullSession({
 			sessionId: this.turns,
 			store: this.#remote,
@@ -257,12 +285,16 @@ class Following {
 			getSnapshot: async () => undefined,
 			getBatch: async (_turns, after, context) => {
 				const body = this.#slots.find((slot) => slot.after === after)?.body;
-				if (body === undefined) return undefined;
+				if (body === undefined) {
+					return undefined;
+				}
 				const bytes =
 					"data" in body
 						? Buffer.from(body.data, "base64")
 						: await this.#streams.get(body.blob, context.abortSignal);
-				if (bytes === undefined) throw new Error("session-sync: a part of a turn is missing");
+				if (bytes === undefined) {
+					throw new Error("session-sync: a part of a turn is missing");
+				}
 				return (async function* () {
 					yield new Uint8Array(bytes);
 				})();
@@ -289,7 +321,7 @@ async function lines<T>(
 	name: string,
 	signal: AbortSignal,
 	context: Context,
-	take: (items: readonly T[]) => Promise<void>,
+	take: (items: ReadonlyArray<T>) => Promise<void>,
 ): Promise<void> {
 	let next: string | undefined;
 	let cursor: string | undefined;
@@ -307,13 +339,23 @@ async function lines<T>(
 				continue;
 			}
 			// Taken before it counts as read: what fails to be taken ends the following.
-			if (page.items.length > 0) await take(page.items).catch((error) => Promise.reject(new Taken(error)));
+			if (page.items.length > 0) {
+				await take(page.items).catch((error) => {
+					throw new Taken(error);
+				});
+			}
 			next = page.next;
 			cursor = "cursor" in page ? (page.cursor as string | undefined) : undefined;
 		} catch (error) {
-			if (signal.aborted) return;
-			if (error instanceof Taken) throw error.cause;
-			if (!failed) reportError("session-sync: the stream service is out of reach; trying again", error, context);
+			if (signal.aborted) {
+				return;
+			}
+			if (error instanceof Taken) {
+				throw error.cause;
+			}
+			if (!failed) {
+				reportError("session-sync: the stream service is out of reach; trying again", error, context);
+			}
 			failed = true;
 			await rest(AGAIN_MS, signal);
 		}

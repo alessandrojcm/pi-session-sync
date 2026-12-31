@@ -1,6 +1,7 @@
 // Two real Pi servers with the plugin, syncing through one stream service by themselves, for tests that only act and wait.
 import { mkdir, writeFile } from "node:fs/promises";
-import { createServer, request, type Server } from "node:http";
+import { createServer, request } from "node:http";
+import type { Server } from "node:http";
 import { request as secure } from "node:https";
 import { connect } from "node:net";
 import { join } from "node:path";
@@ -8,19 +9,16 @@ import type { Duplex } from "node:stream";
 import { connect as connectSecure } from "node:tls";
 import { DurableStreamTestServer } from "@durable-streams/server";
 import {
-	type Ctx,
 	BACKGROUND_CONTEXT as context,
 	idOf,
-	type PiRoamPrincipal,
-	type SessionId,
 	sessionOf,
 	ThingsList,
 	until,
 	uuidv7,
 	Workspace,
-	type WorkspaceId,
 	withTicks,
 } from "@earendil-works/pi-roam/v1";
+import type { Ctx, PiRoamPrincipal, SessionId, WorkspaceId } from "@earendil-works/pi-roam/v1";
 import { Project } from "@earendil-works/pi-roam/v1/coding";
 import { ThisDevice } from "@earendil-works/pi-roam/v1/environments";
 import { makeWorkspace, OneThing, Things } from "@earendil-works/pi-roam/v1/server";
@@ -28,12 +26,11 @@ import { AgentConversation, AgentKind, SessionWorkspace } from "@earendil-works/
 import {
 	ids,
 	owner as ownerOf,
-	type PagePerson,
 	TEST_MODEL_PROVIDER,
-	type TestServer,
 	testModelProvider,
 	testServer,
 } from "@earendil-works/pi-roam/v1/testing";
+import type { PagePerson, TestServer } from "@earendil-works/pi-roam/v1/testing";
 import { Files } from "../files.ts";
 import { Streams } from "../streams.ts";
 
@@ -65,8 +62,8 @@ export let fly: Pi;
 async function start(
 	device: "mac" | "fly",
 	peer: string,
-	plugins: readonly string[],
-	script: readonly string[],
+	plugins: ReadonlyArray<string>,
+	script: ReadonlyArray<string>,
 	reaches: string,
 ): Promise<Pi> {
 	const t = await testServer(
@@ -139,11 +136,13 @@ const ROOT = join(import.meta.dirname, "..");
 /** Starts both, with `plugins` beside this one; each one's model says `script` first, then numbers its answers. */
 /** `reaches`: which of them reaches the other's disk. */
 export async function begin(
-	plugins: readonly string[] = [],
-	script: readonly string[] = [],
+	plugins: ReadonlyArray<string> = [],
+	script: ReadonlyArray<string> = [],
 	reaches: "mac" | "fly" = "fly",
 ): Promise<void> {
-	if (outside === undefined) service = new DurableStreamTestServer({ port: 0 });
+	if (outside === undefined) {
+		service = new DurableStreamTestServer({ port: 0 });
+	}
 	const to = outside ?? (await service!.start());
 	space = uuidv7();
 	lines.mac = await new Line(to).open();
@@ -155,7 +154,9 @@ export async function begin(
 export async function end(): Promise<void> {
 	await fly?.t.close(context);
 	await mac?.t.close(context);
-	for (const line of Object.values(lines)) line.close();
+	for (const line of Object.values(lines)) {
+		line.close();
+	}
 	await service?.stop();
 }
 
@@ -170,10 +171,14 @@ class Line {
 
 	constructor(to: string) {
 		this.#server = createServer((asked, answer) => {
-			if (this.down) return void asked.socket.destroy();
+			if (this.down) {
+				return void asked.socket.destroy();
+			}
 			const { method, headers } = asked;
 			const url = this.#place(asked.url!);
-			if (method !== "GET" && method !== "HEAD") written = Date.now();
+			if (method !== "GET" && method !== "HEAD") {
+				written = Date.now();
+			}
 			const ask = to.startsWith("https:") ? secure : request;
 			const on = ask(`${to}${url}`, { method, headers: { ...headers, host: new URL(to).host } }, (got) => {
 				answer.writeHead(got.statusCode!, got.headers);
@@ -185,7 +190,9 @@ class Line {
 		});
 		// The line that rings, as it is.
 		this.#server.on("upgrade", (asked, socket) => {
-			if (this.down) return void socket.destroy();
+			if (this.down) {
+				return void socket.destroy();
+			}
 			const { hostname, host, port, protocol } = new URL(to);
 			const begin = () => {
 				const headers = Object.entries({ ...asked.headers, host }).map(([name, value]) => `${name}: ${value}`);
@@ -221,7 +228,9 @@ class Line {
 	cut(): void {
 		this.down = true;
 		this.#server.closeAllConnections();
-		for (const socket of this.#sockets) socket.destroy();
+		for (const socket of this.#sockets) {
+			socket.destroy();
+		}
 	}
 
 	close(): void {
@@ -233,16 +242,22 @@ class Line {
 /** The service begins anew with nothing, whoever listened to it cut off. */
 export function loseEverything(): void {
 	const back = cutOff("mac", "fly");
-	for (const line of Object.values(lines)) line.lost++;
+	for (const line of Object.values(lines)) {
+		line.lost++;
+	}
 	back();
 }
 
 /** Cuts `devices` off from the service; what it answers joins them again. */
-export function cutOff(...devices: ("mac" | "fly")[]): () => void {
+export function cutOff(...devices: Array<"mac" | "fly">): () => void {
 	const cut = devices.map((device) => lines[device]!);
-	for (const line of cut) line.cut();
+	for (const line of cut) {
+		line.cut();
+	}
 	return () => {
-		for (const line of cut) line.down = false;
+		for (const line of cut) {
+			line.down = false;
+		}
 	};
 }
 
@@ -276,7 +291,7 @@ export const folderOf = (pi: Pi, session: SessionId) =>
 	as(pi, async (ctx) => {
 		const things = await ctx.get(ThingsList, { workspace: session, kind: AgentKind.name, from: "" });
 		const { rows } = await until(things.list, (list) => list.rows.length > 0, ctx);
-		const agent = await ctx.get(AgentKind.contract, { workspace: session, thing: idOf(AgentKind, rows[0]!)! });
+		const agent = await ctx.get(AgentKind.contract, { workspace: session, thing: idOf(AgentKind, rows[0])! });
 		return agent.location.value?.folder;
 	});
 
@@ -301,34 +316,38 @@ export const sessions = (pi: Pi, workspace = pi.root) =>
 	});
 
 /** What was said in the session; with `text`, says it first and waits for the answer. */
-export const talk = async (pi: Pi, session: SessionId, text?: string): Promise<string[]> => {
+export const talk = async (pi: Pi, session: SessionId, text?: string): Promise<Array<string>> => {
 	for (;;) {
 		try {
 			return await talkOnce(pi, session, text);
 		} catch (error) {
 			// A read while a pull restarts the worker: its link closed, and the next one opens. A message is sent once.
-			if (text !== undefined || (error as { code?: unknown }).code !== "unavailable") throw error;
+			if (text !== undefined || (error as { code?: unknown }).code !== "unavailable") {
+				throw error;
+			}
 		}
 	}
 };
-const talkOnce = (pi: Pi, session: SessionId, text?: string): Promise<string[]> =>
+const talkOnce = (pi: Pi, session: SessionId, text?: string): Promise<Array<string>> =>
 	as(pi, async (ctx) => {
 		const things = await ctx.get(ThingsList, { workspace: session, kind: AgentKind.name, from: "" });
 		const { rows } = await until(things.list, (list) => list.rows.length > 0, ctx);
-		const agent = await ctx.get(AgentKind.contract, { workspace: session, thing: idOf(AgentKind, rows[0]!)! });
+		const agent = await ctx.get(AgentKind.contract, { workspace: session, thing: idOf(AgentKind, rows[0])! });
 		const main = (await until(agent.main, (key) => key !== null, ctx))!;
 		const feed = await ctx.get(AgentConversation, { session, conversation: main });
 		const read = withTicks(feed, "read")!;
 		await until(read.view, (view) => view !== null, ctx);
 		const said = async () => {
 			const { items } = await read.entries({ limit: 100, order: "ascending" }, ctx);
-			return (items as { kind: string; model?: unknown; data?: unknown }[])
+			return (items as Array<{ kind: string; model?: unknown; data?: unknown }>)
 				.filter(({ kind }) => kind === "pi.assistant" || kind === "pi.harness.input")
 				.map(
 					(entry) => [...JSON.stringify(entry).matchAll(/"text":"((?:[^"\\]|\\.)*)"/g)].at(-1)?.[1] ?? "(no text)",
 				);
 		};
-		if (text === undefined) return said();
+		if (text === undefined) {
+			return said();
+		}
 		const earlier = (await said()).length;
 		await withTicks(feed, "send")!.submit({ parts: [text], whenBusy: "followUp", requestId: uuidv7() }, ctx);
 		return eventually(said, (now) => now.length >= earlier + 2, `an answer to ${text}`);
@@ -338,7 +357,9 @@ export async function eventually<T>(look: () => Promise<T>, done: (value: T) => 
 	let last: T | undefined;
 	for (const end = Date.now() + 30_000; Date.now() < end; await new Promise((resolve) => setTimeout(resolve, 100))) {
 		last = await look();
-		if (done(last)) return last;
+		if (done(last)) {
+			return last;
+		}
 	}
 	throw new Error(
 		`waited 30 s for ${what}; last: ${JSON.stringify(last)}; errors: ${JSON.stringify([fly.t.errors, mac.t.errors]).slice(0, 2000)}`,
@@ -364,5 +385,7 @@ let written = 0;
 /** Until neither Pi had anything to say for a few passes. */
 export const settle = async () => {
 	written = Date.now();
-	while (Date.now() - written < QUIET_MS) await new Promise((resolve) => setTimeout(resolve, 100));
+	while (Date.now() - written < QUIET_MS) {
+		await new Promise((resolve) => setTimeout(resolve, 100));
+	}
 };

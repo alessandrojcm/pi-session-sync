@@ -51,7 +51,9 @@ export class Files {
 		// Asked before the read: what comes during it is read the next time.
 		const mark = () => this.#streams.mark([`${this.#device}/logs`, ...(this.#log === undefined ? [] : [this.#log])]);
 		const now = mark();
-		if (now !== undefined && now === this.#mark && Date.now() - this.#readAt < ANYWAY_MS) return;
+		if (now !== undefined && now === this.#mark && Date.now() - this.#readAt < ANYWAY_MS) {
+			return;
+		}
 		const log = this.#log;
 		await this.#read(signal);
 		this.#mark = log === this.#log ? now : undefined;
@@ -62,11 +64,17 @@ export class Files {
 		for (let again = false; ; again = true) {
 			const pointers = await this.#streams.read<string>(`${this.#device}/logs`, this.#pointer, signal);
 			// Gone: the service lost everything, or nothing was ever published.
-			if (pointers === undefined) return this.#forget(undefined);
+			if (pointers === undefined) {
+				return this.#forget(undefined);
+			}
 			const newest = pointers.items.at(-1);
-			if (newest !== undefined && newest !== this.#log) this.#forget(newest);
+			if (newest !== undefined && newest !== this.#log) {
+				this.#forget(newest);
+			}
 			this.#pointer = pointers.next;
-			if (this.#log === undefined) return;
+			if (this.#log === undefined) {
+				return;
+			}
 			const page = await this.#streams.read<Line>(this.#log, this.#offset, signal);
 			if (page !== undefined) {
 				this.#take(page.items);
@@ -75,7 +83,9 @@ export class Files {
 			}
 			// A new log began between the two reads; or the service lost this one, and its writer begins anew.
 			this.#forget(undefined);
-			if (again) return;
+			if (again) {
+				return;
+			}
 		}
 	}
 
@@ -102,7 +112,7 @@ export class Files {
 	}
 
 	/** Every path under `folder` (`""`: all). */
-	paths(folder = ""): string[] {
+	paths(folder = ""): Array<string> {
 		return [...this.#files.keys()].filter((path) => path.startsWith(folder));
 	}
 
@@ -116,7 +126,9 @@ export class Files {
 	async bytes(path: string, signal?: AbortSignal): Promise<Uint8Array> {
 		const file = this.#files.get(path);
 		const found = file !== undefined && "blob" in file ? await this.#streams.get(file.blob, signal) : undefined;
-		if (found === undefined) throw new Error(`session-sync: ${this.#device}/${path} is missing`);
+		if (found === undefined) {
+			throw new Error(`session-sync: ${this.#device}/${path} is missing`);
+		}
 		return found;
 	}
 
@@ -128,22 +140,33 @@ export class Files {
 
 	/** Sets files and takes others away (`null`), in one step. */
 	async write(files: Readonly<Record<string, string | { readonly blob: string } | null>>, signal?: AbortSignal) {
-		const lines: Line[] = [];
-		const unused: string[] = [];
+		const lines: Array<Line> = [];
+		const unused: Array<string> = [];
 		for (const [path, file] of Object.entries(files)) {
 			const old = this.#files.get(path);
-			if (file === null && old === undefined) continue;
-			if (typeof file === "string" && old !== undefined && "text" in old && old.text === file) continue;
+			if (file === null && old === undefined) {
+				continue;
+			}
+			if (typeof file === "string" && old !== undefined && "text" in old && old.text === file) {
+				continue;
+			}
 			lines.push({ path, file: typeof file === "string" ? { text: file } : file });
-			if (old !== undefined && "blob" in old) unused.push(old.blob);
+			if (old !== undefined && "blob" in old) {
+				unused.push(old.blob);
+			}
 		}
-		if (lines.length === 0) return;
-		if (this.#log === undefined || (this.#lines > LONG && this.#lines > 4 * this.#files.size))
+		if (lines.length === 0) {
+			return;
+		}
+		if (this.#log === undefined || (this.#lines > LONG && this.#lines > 4 * this.#files.size)) {
 			await this.#begin(signal);
+		}
 		await this.#streams.append(this.#log!, lines, signal);
 		this.#take(lines);
 		// After the line that no longer names them: a reader in between finds them missing and asks again.
-		for (const blob of unused) await this.#streams.remove(blob, signal);
+		for (const blob of unused) {
+			await this.#streams.remove(blob, signal);
+		}
 	}
 
 	/** Begins a new log with what is there, and drops the one before. */
@@ -157,7 +180,9 @@ export class Files {
 		this.#log = log;
 		this.#offset = undefined;
 		this.#lines = lines.length;
-		if (before !== undefined) await this.#streams.remove(before, signal);
+		if (before !== undefined) {
+			await this.#streams.remove(before, signal);
+		}
 	}
 
 	#forget(log: string | undefined): void {
@@ -168,10 +193,14 @@ export class Files {
 		this.#lines = 0;
 	}
 
-	#take(lines: readonly Line[]): void {
+	#take(lines: ReadonlyArray<Line>): void {
 		this.#lines += lines.length;
-		for (const { path, file } of lines)
-			if (file === null) this.#files.delete(path);
-			else this.#files.set(path, file);
+		for (const { path, file } of lines) {
+			if (file === null) {
+				this.#files.delete(path);
+			} else {
+				this.#files.set(path, file);
+			}
+		}
 	}
 }

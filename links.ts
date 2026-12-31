@@ -17,9 +17,13 @@ export class JsonFile<T> {
 
 	/** Reads the file at the first call. A damaged one throws: starting over would make everything twice. */
 	async load(): Promise<void> {
-		if (this.#items !== undefined) return;
+		if (this.#items !== undefined) {
+			return;
+		}
 		const text = await readFile(this.#file, "utf8").catch((error: NodeJS.ErrnoException) => {
-			if (error.code === "ENOENT") return "{}";
+			if (error.code === "ENOENT") {
+				return "{}";
+			}
 			throw error;
 		});
 		this.#items = new Map(Object.entries(JSON.parse(text) as Record<string, T>));
@@ -39,23 +43,33 @@ export class JsonFile<T> {
 
 	/** The first key whose item passes `test`. */
 	find(test: (item: T) => boolean): string | undefined {
-		for (const [key, item] of this.#all) if (test(item)) return key;
+		for (const [key, item] of this.#all) {
+			if (test(item)) {
+				return key;
+			}
+		}
 		return undefined;
 	}
 
 	/** Sets `key`; written only when it changes something. */
 	async set(key: string, item: T): Promise<void> {
-		if (JSON.stringify(this.#all.get(key)) === JSON.stringify(item)) return;
+		if (JSON.stringify(this.#all.get(key)) === JSON.stringify(item)) {
+			return;
+		}
 		this.#all.set(key, item);
 		await this.#save();
 	}
 
 	async drop(key: string): Promise<void> {
-		if (this.#all.delete(key)) await this.#save();
+		if (this.#all.delete(key)) {
+			await this.#save();
+		}
 	}
 
 	get #all(): Map<string, T> {
-		if (this.#items === undefined) throw new Error("session-sync: links not loaded");
+		if (this.#items === undefined) {
+			throw new Error("session-sync: links not loaded");
+		}
 		return this.#items;
 	}
 

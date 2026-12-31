@@ -28,21 +28,31 @@ export class StreamStore extends DurableObject {
 	async fetch(request) {
 		const url = new URL(request.url);
 		const name = decodeURIComponent(url.pathname.slice(1));
-		if (name === "" || name.endsWith("/")) return this.#listen(request, name);
+		if (name === "" || name.endsWith("/")) {
+			return this.#listen(request, name);
+		}
 		const sql = this.ctx.storage.sql;
 		const found = sql.exec("SELECT type FROM streams WHERE name = ?", name).toArray()[0];
 		switch (request.method) {
 			case "PUT": {
 				const type = request.headers.get("content-type") ?? "application/octet-stream";
-				if (found !== undefined) return answer(found.type === type ? 200 : 409, this.#tail(name));
+				if (found !== undefined) {
+					return answer(found.type === type ? 200 : 409, this.#tail(name));
+				}
 				sql.exec("INSERT INTO streams (name, type) VALUES (?, ?)", name, type);
 				return answer(201, this.#tail(name));
 			}
 			case "POST": {
-				if (found === undefined) return answer(404);
-				if (request.headers.get("content-type") !== found.type) return answer(409);
+				if (found === undefined) {
+					return answer(404);
+				}
+				if (request.headers.get("content-type") !== found.type) {
+					return answer(409);
+				}
 				const body = await request.arrayBuffer();
-				if (body.byteLength === 0) return answer(400);
+				if (body.byteLength === 0) {
+					return answer(400);
+				}
 				let messages = [body];
 				if (found.type === JSON_TYPE) {
 					const items = JSON.parse(new TextDecoder().decode(body));
@@ -51,24 +61,35 @@ export class StreamStore extends DurableObject {
 				}
 				// Read again: the body took a while, and the stream may be gone since.
 				const there = this.ctx.storage.transactionSync(() => {
-					if (sql.exec("SELECT 1 FROM streams WHERE name = ?", name).toArray().length === 0) return false;
-					for (const message of messages)
+					if (sql.exec("SELECT 1 FROM streams WHERE name = ?", name).toArray().length === 0) {
+						return false;
+					}
+					for (const message of messages) {
 						sql.exec("INSERT INTO messages (stream, body) VALUES (?, ?)", name, message);
+					}
 					return true;
 				});
-				if (!there) return answer(404);
+				if (!there) {
+					return answer(404);
+				}
 				this.#ring(name);
 				return answer(204, this.#tail(name));
 			}
 			case "HEAD":
 				return answer(found === undefined ? 404 : 200, this.#tail(name));
 			case "GET": {
-				if (found === undefined) return answer(404);
-				if (url.searchParams.has("live")) return answer(501);
+				if (found === undefined) {
+					return answer(404);
+				}
+				if (url.searchParams.has("live")) {
+					return answer(501);
+				}
 				return this.#read(name, found.type, url.searchParams.get("offset") ?? START);
 			}
 			case "DELETE": {
-				if (found === undefined) return answer(404);
+				if (found === undefined) {
+					return answer(404);
+				}
 				this.ctx.storage.transactionSync(() => {
 					sql.exec("DELETE FROM messages WHERE stream = ?", name);
 					sql.exec("DELETE FROM streams WHERE name = ?", name);
@@ -88,7 +109,9 @@ export class StreamStore extends DurableObject {
 	}
 
 	#listen(request, folder) {
-		if (request.headers.get("upgrade") !== "websocket") return answer(426);
+		if (request.headers.get("upgrade") !== "websocket") {
+			return answer(426);
+		}
 		const [theirs, ours] = Object.values(new WebSocketPair());
 		this.ctx.acceptWebSocket(ours);
 		ours.serializeAttachment(folder);
@@ -99,7 +122,9 @@ export class StreamStore extends DurableObject {
 		for (const socket of this.ctx.getWebSockets()) {
 			try {
 				const folder = socket.deserializeAttachment() ?? "";
-				if (name.startsWith(folder)) socket.send(name.slice(folder.length));
+				if (name.startsWith(folder)) {
+					socket.send(name.slice(folder.length));
+				}
 			} catch {
 				// Gone: its Pi reads anew when it is back.
 			}
@@ -108,7 +133,9 @@ export class StreamStore extends DurableObject {
 
 	#read(name, type, offset) {
 		const after = Number(offset);
-		if (!Number.isSafeInteger(after)) return answer(400);
+		if (!Number.isSafeInteger(after)) {
+			return answer(400);
+		}
 		const parts = [];
 		let size = 0;
 		let last = Math.max(after, 0);
@@ -155,7 +182,9 @@ const answer = (status, next) =>
 
 /** Whether the request brings the token, told in the same time whatever it brings. */
 async function letIn(request, token) {
-	if (!token) return false;
+	if (!token) {
+		return false;
+	}
 	const digest = (text) => crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
 	const [given, wanted] = await Promise.all([
 		digest(request.headers.get("authorization") ?? ""),
@@ -166,7 +195,9 @@ async function letIn(request, token) {
 
 export default {
 	async fetch(request, env) {
-		if (!(await letIn(request, env.TOKEN))) return answer(401);
+		if (!(await letIn(request, env.TOKEN))) {
+			return answer(401);
+		}
 		return env.STREAMS.getByName("pis").fetch(request);
 	},
 };

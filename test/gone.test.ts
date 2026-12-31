@@ -4,16 +4,8 @@ import { mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, it } from "node:test";
-import {
-	type Ctx,
-	BACKGROUND_CONTEXT as context,
-	type PiRoamPrincipal,
-	type Reference,
-	type SessionId,
-	Workspace,
-	type WorkspaceId,
-	withTicks,
-} from "@earendil-works/pi-roam/v1";
+import { BACKGROUND_CONTEXT as context, Workspace, withTicks } from "@earendil-works/pi-roam/v1";
+import type { Ctx, PiRoamPrincipal, Reference, SessionId, WorkspaceId } from "@earendil-works/pi-roam/v1";
 import { Things } from "@earendil-works/pi-roam/v1/server";
 import {
 	as,
@@ -26,13 +18,13 @@ import {
 	mac,
 	make,
 	named,
-	type Pi,
 	project,
 	publishedNames as published,
 	sessions,
 	settle,
 	talk,
 } from "./pis.ts";
+import type { Pi } from "./pis.ts";
 
 before(() => begin());
 after(end);
@@ -82,12 +74,13 @@ it("archives on the other Pi what was archived, and restores it there", async ()
 it("goes on as before with a service that has nothing", async () => {
 	const { onMac, onFly } = await both("Moved");
 	loseEverything();
-	for (const device of ["mac", "fly"])
+	for (const device of ["mac", "fly"]) {
 		await eventually(
 			() => published(device),
 			(names) => names.length > 0,
 			`${device} telling again`,
 		);
+	}
 	await settle();
 	await archive(mac, place(onMac), true);
 	await becomes(fly, place(onFly), true, "archived on fly");
@@ -104,12 +97,13 @@ it("archives on the other Pi what was deleted, takes back what was published, an
 	const { onMac, onFly } = await both("Mistake");
 	await remove(mac, place(onMac));
 	await becomes(fly, place(onFly), true, "archived on fly");
-	for (const device of ["mac", "fly"])
+	for (const device of ["mac", "fly"]) {
 		await eventually(
 			() => published(device),
 			(names) => names.length === before,
 			`its transcript gone from what ${device} published`,
 		);
+	}
 	await settle();
 	assert.equal(await archivedOf(mac, place(onMac)), undefined);
 	await archive(fly, place(onFly), false);
@@ -145,7 +139,7 @@ it("archives a deleted project there with its sessions, and brings both back", a
 		(all) => all.length === 1,
 		"its session on fly",
 	);
-	await heard(fly, copy!.id, "a hammer");
+	await heard(fly, copy.id, "a hammer");
 	await settle();
 	await remove(mac, onMac);
 	await becomes(fly, onFly, true, "the project archived on fly");

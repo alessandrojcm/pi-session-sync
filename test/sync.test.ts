@@ -4,7 +4,8 @@ import { mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, it } from "node:test";
-import { type SessionId, Workspace, type WorkspaceId, withTicks } from "@earendil-works/pi-roam/v1";
+import { Workspace, withTicks } from "@earendil-works/pi-roam/v1";
+import type { SessionId, WorkspaceId } from "@earendil-works/pi-roam/v1";
 import {
 	as,
 	begin,
@@ -61,7 +62,7 @@ it("stays one session when it is renamed on one Pi while it goes on on the other
 	for (const [pi, session, other, its] of [
 		[fly, onFly, mac, onMac],
 		[mac, onMac, fly, onFly],
-	] as const)
+	] as const) {
 		for (const wait of [0, 400, 900]) {
 			await settle();
 			const title = `Trip ${pi === fly ? "fly" : "mac"} ${wait}`;
@@ -75,12 +76,13 @@ it("stays one session when it is renamed on one Pi while it goes on on the other
 			await settle();
 			assert.deepEqual([(await sessions(mac)).length, (await sessions(fly)).length], [1, 1], title);
 		}
+	}
 });
 
 it("keeps both versions, on both Pis, when both went on at once", async () => {
 	await settle();
 	await Promise.all([talk(fly, onFly, "split, on fly"), talk(mac, onMac, "split, on mac")]);
-	const both = (all: { name: string }[]) => all.length === 2;
+	const both = (all: Array<{ name: string }>) => all.length === 2;
 	await eventually(() => sessions(fly), both, "two sessions on fly");
 	await eventually(() => sessions(mac), both, "two sessions on mac");
 	await settle();
@@ -108,7 +110,7 @@ it("brings a project to the other Pi with its sessions in it, both working in on
 			(all) => all.length === 1,
 			"its session on fly",
 		)
-	)[0]!;
+	)[0];
 	await heard(fly, copy.id, "in the project");
 	assert.deepEqual([await folderOf(mac, inside), await folderOf(fly, copy.id)], [folder, folder]);
 	// And back: a new title, a session moved out and one moved in.
@@ -130,10 +132,14 @@ it("brings a project to the other Pi with its sessions in it, both working in on
 	const twin = await realpath(await mkdtemp(join(tmpdir(), "session-sync-project-")));
 	await Promise.all([project(mac, "Twin", twin), project(fly, "Twin", twin)]);
 	await settle();
-	for (const pi of [mac, fly]) assert.equal((await sessions(pi)).filter(({ name }) => name === "Twin").length, 1);
-	for (const made of [folder, twin]) await rm(made, { recursive: true });
-	for (const pi of [mac, fly])
-		for (const { id, name } of await sessions(pi))
+	for (const pi of [mac, fly]) {
+		assert.equal((await sessions(pi)).filter(({ name }) => name === "Twin").length, 1);
+	}
+	for (const made of [folder, twin]) {
+		await rm(made, { recursive: true });
+	}
+	for (const pi of [mac, fly]) {
+		for (const { id, name } of await sessions(pi)) {
 			if (["Shop 2", "Twin"].includes(name))
 				await as(pi, async (ctx) =>
 					withTicks(await ctx.get(Workspace, { workspace: pi.root }), "move")!.removeWorkspace(
@@ -141,13 +147,15 @@ it("brings a project to the other Pi with its sessions in it, both working in on
 						ctx,
 					),
 				);
+		}
+	}
 });
 
 it("goes on after a restart, with nothing twice", async () => {
 	await restartMac();
 	await settle();
 	assert.deepEqual([(await sessions(mac)).length, (await sessions(fly)).length], [2, 2]);
-	const left = (await sessions(mac))[0]!;
+	const left = (await sessions(mac))[0];
 	const there = await named(fly, left.name);
 	await talk(fly, there, "after the restart");
 	await heard(mac, left.id, "after the restart");

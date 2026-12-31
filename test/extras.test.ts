@@ -1,7 +1,8 @@
 // What both Pis hold after each changed something beside the transcript.
 import assert from "node:assert/strict";
 import { it } from "node:test";
-import { type Extras, merged, NONE, type SyncedContext, same, whole } from "../extras.ts";
+import { merged, NONE, same, whole } from "../extras.ts";
+import type { Extras, SyncedContext } from "../extras.ts";
 import { KINDS, valueMerged } from "../kinds.ts";
 import { together } from "../texts.ts";
 
@@ -55,7 +56,7 @@ it("lists every thread either has, resolved or reopened by whoever changed it", 
 	});
 	const both = merged(threads(false), threads(true), threads(false, { "9": { name: "Two", archived: false } }));
 	assert.deepEqual(both.threads, { "2": { name: "One", archived: true }, "9": { name: "Two", archived: false } });
-	assert.equal(merged(threads(true), threads(true), threads(false)).threads["2"]!.archived, false);
+	assert.equal(merged(threads(true), threads(true), threads(false)).threads["2"].archived, false);
 });
 
 it("settles: merging again what the other Pi took changes nothing", () => {
@@ -92,7 +93,7 @@ it("puts two changes of a widget's state together key by key", () => {
 
 it("puts two changes of a board together item by item", () => {
 	const item = (id: string, x: number) => [id, { id, x }] as const;
-	const board = (...items: (readonly [string, object])[]) => JSON.stringify(Object.fromEntries(items));
+	const board = (...items: Array<readonly [string, object]>) => JSON.stringify(Object.fromEntries(items));
 	const base = board(item("a", 0), item("b", 0), item("c", 0), item("d", 0));
 	// Mine moved a, erased b and c, added e; theirs moved b and d, added f.
 	const mine = board(item("a", 1), item("d", 0), item("e", 0));

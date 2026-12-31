@@ -25,13 +25,19 @@ export class Bell {
 
 	/** Whether the line is up, or could be brought up; `false` for a service without one. */
 	async up(): Promise<boolean> {
-		if (this.#has === false) return false;
-		if (this.#socket !== undefined) return true;
+		if (this.#has === false) {
+			return false;
+		}
+		if (this.#socket !== undefined) {
+			return true;
+		}
 		this.#opening ??= this.#open().finally(() => {
 			this.#opening = undefined;
 		});
 		const open = await this.#opening;
-		if (!open && this.#has === true) throw new Error("session-sync: the stream service's line is down");
+		if (!open && this.#has === true) {
+			throw new Error("session-sync: the stream service's line is down");
+		}
 		return open;
 	}
 
@@ -42,14 +48,20 @@ export class Bell {
 			this.#waiting.set(name, waiting);
 			const done = () => {
 				waiting.delete(done);
-				if (waiting.size === 0 && this.#waiting.get(name) === waiting) this.#waiting.delete(name);
+				if (waiting.size === 0 && this.#waiting.get(name) === waiting) {
+					this.#waiting.delete(name);
+				}
 				signal.removeEventListener("abort", done);
-				if (this.#waiting.size === 0) this.#rest();
+				if (this.#waiting.size === 0) {
+					this.#rest();
+				}
 				resolve();
 			};
 			waiting.add(done);
 			signal.addEventListener("abort", done, { once: true });
-			if (signal.aborted) done();
+			if (signal.aborted) {
+				done();
+			}
 		});
 	}
 
@@ -57,23 +69,34 @@ export class Bell {
 	 * Says the same as before as long as none of `names` rang since, on a line that never went down; `undefined` without
 	 * a line, when nobody knows.
 	 */
-	mark(names: readonly string[]): string | undefined {
-		if (this.#socket === undefined) return undefined;
+	mark(names: ReadonlyArray<string>): string | undefined {
+		if (this.#socket === undefined) {
+			return undefined;
+		}
 		return JSON.stringify([this.#line, names.map((name) => [name, this.#rings.get(name) ?? 0])]);
 	}
 
 	#ring(name?: string): void {
-		if (name === undefined) this.#rings = new Map();
-		else this.#rings.set(name, (this.#rings.get(name) ?? 0) + 1);
+		if (name === undefined) {
+			this.#rings = new Map();
+		} else {
+			this.#rings.set(name, (this.#rings.get(name) ?? 0) + 1);
+		}
 		const names = name === undefined ? [...this.#waiting.keys()] : [name];
-		for (const each of names) for (const done of [...(this.#waiting.get(each) ?? [])]) done();
+		for (const each of names) {
+			for (const done of [...(this.#waiting.get(each) ?? [])]) {
+				done();
+			}
+		}
 	}
 
 	/** Closes a line nobody waited at for a while, so it holds no process open. */
 	#rest(): void {
 		clearTimeout(this.#idle);
 		this.#idle = setTimeout(() => {
-			if (this.#waiting.size === 0) this.#socket?.close();
+			if (this.#waiting.size === 0) {
+				this.#socket?.close();
+			}
 		}, AGAIN_MS);
 		this.#idle.unref();
 	}
@@ -90,7 +113,9 @@ export class Bell {
 				clearInterval(pings);
 				resolve(false);
 				// One that never came up says nothing: ringing then would have everyone ask again at once, and again.
-				if (this.#socket !== socket) return;
+				if (this.#socket !== socket) {
+					return;
+				}
 				this.#socket = undefined;
 				this.#line++;
 				this.#ring();
@@ -104,14 +129,18 @@ export class Bell {
 					if (Date.now() - heard > 2.5 * PING_MS) {
 						socket.close();
 						down();
-					} else socket.send("ping");
+					} else {
+						socket.send("ping");
+					}
 				}, PING_MS);
 				pings.unref();
 				resolve(true);
 			};
 			socket.onmessage = ({ data }) => {
 				heard = Date.now();
-				if (data !== "pong") this.#ring(String(data));
+				if (data !== "pong") {
+					this.#ring(String(data));
+				}
 			};
 			socket.onerror = down;
 			socket.onclose = down;

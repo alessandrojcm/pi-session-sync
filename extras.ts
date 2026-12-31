@@ -14,7 +14,7 @@ export type SyncedThread = {
 	readonly forkedAt?: number;
 	readonly model?: SyncedModel;
 	readonly place?: Place;
-	readonly tools?: readonly string[] | null;
+	readonly tools?: ReadonlyArray<string> | null;
 };
 
 /** A file or folder as both Pis can name it. */
@@ -22,8 +22,8 @@ export type SyncedFile = Place;
 
 type Output = {
 	readonly status?: "ready" | "waiting";
-	readonly files: readonly SyncedFile[];
-	readonly pulls: readonly string[];
+	readonly files: ReadonlyArray<SyncedFile>;
+	readonly pulls: ReadonlyArray<string>;
 };
 
 export type SyncedView = { readonly id: string; readonly name?: string; readonly shows?: string };
@@ -36,14 +36,14 @@ export type SyncedContext = {
 	readonly memory: string;
 	readonly reacts: boolean;
 	readonly notes: Readonly<Record<string, { readonly line: string; readonly at: number }>>;
-	readonly plans: Readonly<Record<string, { readonly steps: readonly string[]; readonly done: number }>>;
+	readonly plans: Readonly<Record<string, { readonly steps: ReadonlyArray<string>; readonly done: number }>>;
 	readonly outputs: Readonly<Record<string, Output>>;
-	readonly files: readonly SyncedFile[];
-	readonly pins: readonly SyncedFile[];
+	readonly files: ReadonlyArray<SyncedFile>;
+	readonly pins: ReadonlyArray<SyncedFile>;
 	/** The pinned artifacts by shared name, and the custom views that are empty or show one. */
-	readonly artifacts: readonly string[];
-	readonly views: readonly SyncedView[];
-	readonly places: readonly { readonly at: Place; readonly name: string; readonly vms: boolean }[];
+	readonly artifacts: ReadonlyArray<string>;
+	readonly views: ReadonlyArray<SyncedView>;
+	readonly places: ReadonlyArray<{ readonly at: Place; readonly name: string; readonly vms: boolean }>;
 };
 
 export type Extras = {
@@ -82,7 +82,7 @@ function one<T>(base: T | undefined, mine: T, theirs: T): T {
 }
 
 /** Every item both have or one added; one that either took away is gone. Theirs first, then this Pi's own. */
-function items<T>(base: readonly T[], mine: readonly T[], theirs: readonly T[]): readonly T[] {
+function items<T>(base: ReadonlyArray<T>, mine: ReadonlyArray<T>, theirs: ReadonlyArray<T>): ReadonlyArray<T> {
 	const [had, here, there] = [base, mine, theirs].map((list) => new Set(list.map(textOf))) as [
 		Set<string>,
 		Set<string>,
@@ -106,15 +106,20 @@ function fields<T>(
 	const merged: Record<string, T> = {};
 	for (const key of new Set([...Object.keys(theirs), ...Object.keys(mine)])) {
 		const [a, b] = [mine[key], theirs[key]];
-		if (a !== undefined && b !== undefined) merged[key] = each(base[key], a, b);
-		else if (base[key] === undefined) merged[key] = (a ?? b)!;
+		if (a !== undefined && b !== undefined) {
+			merged[key] = each(base[key], a, b);
+		} else if (base[key] === undefined) {
+			merged[key] = (a ?? b)!;
+		}
 	}
 	return merged;
 }
 
 /** A text both changed keeps both Pis' lines: the shared memory is a list of them. */
 function lines(base: string | undefined, mine: string, theirs: string): string {
-	if (same(mine, theirs) || (base !== undefined && (mine === base || theirs === base))) return one(base, mine, theirs);
+	if (same(mine, theirs) || (base !== undefined && (mine === base || theirs === base))) {
+		return one(base, mine, theirs);
+	}
 	const both = items((base ?? "").split("\n"), mine.split("\n"), theirs.split("\n")).join("\n");
 	// Together too long for a project's memory: the other Pi's as it is, and what fits of this one's.
 	return both.length <= MEMORY_MAX ? both : both.slice(0, Math.max(theirs.length, both.lastIndexOf("\n", MEMORY_MAX)));
@@ -126,7 +131,9 @@ export function merged(base: Extras, mine: Extras, theirs: Extras): Extras {
 	const threads = fields({}, mine.threads, theirs.threads, (_, a, b) => b && { ...a, ...b });
 	for (const [key, thread] of Object.entries(threads)) {
 		const [a, b] = [mine.threads[key], theirs.threads[key]];
-		if (a === undefined || b === undefined) continue;
+		if (a === undefined || b === undefined) {
+			continue;
+		}
 		(threads as Record<string, SyncedThread>)[key] = {
 			...thread,
 			archived: one(base.threads[key]?.archived, a.archived, b.archived),
@@ -140,8 +147,8 @@ export function merged(base: Extras, mine: Extras, theirs: Extras): Extras {
 }
 
 /** Custom views by their ids, in the other Pi's order. */
-function views(base: readonly SyncedView[], mine: readonly SyncedView[], theirs: readonly SyncedView[]) {
-	const by = (list: readonly SyncedView[]) => Object.fromEntries(list.map((view) => [view.id, view]));
+function views(base: ReadonlyArray<SyncedView>, mine: ReadonlyArray<SyncedView>, theirs: ReadonlyArray<SyncedView>) {
+	const by = (list: ReadonlyArray<SyncedView>) => Object.fromEntries(list.map((view) => [view.id, view]));
 	return Object.values(fields(by(base), by(mine), by(theirs))).slice(0, VIEWS_KEPT);
 }
 
@@ -151,7 +158,9 @@ function context(
 	theirs: SyncedContext | null,
 ): SyncedContext | null {
 	// Taking a project off a session stays a choice of the Pi it was made on, as deleting a session does.
-	if (mine === null || theirs === null) return theirs ?? mine;
+	if (mine === null || theirs === null) {
+		return theirs ?? mine;
+	}
 	return {
 		goal: one(base?.goal, mine.goal, theirs.goal),
 		memory: lines(base?.memory, mine.memory, theirs.memory),

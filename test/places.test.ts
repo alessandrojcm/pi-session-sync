@@ -4,19 +4,14 @@ import { mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, it } from "node:test";
-import {
-	type Ctx,
-	BACKGROUND_CONTEXT as context,
-	type PiRoamPrincipal,
-	type ThingId,
-	ThingsList,
-	uuidv7,
-	type WorkspaceId,
-} from "@earendil-works/pi-roam/v1";
+import { BACKGROUND_CONTEXT as context, ThingsList, uuidv7 } from "@earendil-works/pi-roam/v1";
+import type { Ctx, PiRoamPrincipal, ThingId, WorkspaceId } from "@earendil-works/pi-roam/v1";
 import { McpServerKind } from "@earendil-works/pi-roam/v1/mcp";
 import { makeThing, Things } from "@earendil-works/pi-roam/v1/server";
-import { KINDS, type SyncedKind } from "../kinds.ts";
-import { begin, end, eventually, fly, mac, make, named, type Pi, project, published, settle, talk } from "./pis.ts";
+import { KINDS } from "../kinds.ts";
+import type { SyncedKind } from "../kinds.ts";
+import { begin, end, eventually, fly, mac, make, named, project, published, settle, talk } from "./pis.ts";
+import type { Pi } from "./pis.ts";
 
 before(() => begin());
 after(end);
@@ -28,14 +23,14 @@ const parse = (kind: SyncedKind, body: string) => (kind === "document" ? body : 
 const root = <T>(pi: Pi, step: (ctx: Ctx<PiRoamPrincipal>) => Promise<T>) => pi.t.host.root(step, context);
 
 /** What lives at `workspace`, by name. */
-const things = (pi: Pi, workspace: WorkspaceId): Promise<One[]> =>
+const things = (pi: Pi, workspace: WorkspaceId): Promise<Array<One>> =>
 	root(pi, async (ctx) => {
-		const all: One[] = [];
+		const all: Array<One> = [];
 		for (const { kind, Kind, read } of Object.values(KINDS)) {
 			const held = await ctx.get(ThingsList, { workspace, kind: Kind.name, from: "here" });
 			const list = await held.list.watch(ctx);
 			for (const { thing: id, name } of list.value.rows) {
-				const thing = id as ThingId;
+				const thing = id;
 				const body = await read({ workspace, thing }, ctx);
 				all.push({ thing, kind, name, body: body === undefined ? "this Pi's alone" : parse(kind, body) });
 			}
@@ -50,14 +45,11 @@ const put = (pi: Pi, workspace: WorkspaceId, name: string, kind: SyncedKind, bod
 		const things = await ctx.get(Things, {});
 		const by = { kind: "person", person: pi.owner.person } as const;
 		const text = kind === "document" ? (body as string) : JSON.stringify(body);
-		if (kind !== "document") return KINDS[kind].make({ workspace, name, key: uuidv7() }, text, ctx);
+		if (kind !== "document") {
+			return KINDS[kind].make({ workspace, name, key: uuidv7() }, text, ctx);
+		}
 		// As a person makes one: under an id of its own.
-		await makeThing(
-			things,
-			KINDS.document.Kind as never,
-			{ workspace, name, input: { markdown: text }, by } as never,
-			ctx,
-		);
+		await makeThing(things, KINDS.document.Kind as never, { workspace, name, input: { markdown: text }, by }, ctx);
 	});
 const change = async (pi: Pi, workspace: WorkspaceId, name: string, to: (body: Body) => unknown) => {
 	const { thing, kind } = (await things(pi, workspace)).find((one) => one.name === name)!;
@@ -88,13 +80,13 @@ const BOARD = {
 const WIDGET = { html: "<p>one</p>\n<p>two</p>\n<p>three</p>", state: { milk: false, eggs: false } };
 
 /** Waits until both places hold what `done` accepts, then that both hold the same. */
-const agree = async (a: WorkspaceId, b: WorkspaceId, done: (all: One[]) => boolean, what: string) => {
+const agree = async (a: WorkspaceId, b: WorkspaceId, done: (all: Array<One>) => boolean, what: string) => {
 	await eventually(() => things(mac, a), done, `${what} on the mac`);
 	await eventually(() => things(fly, b), done, `${what} on fly`);
 	await settle();
 	assert.deepEqual(await shown(mac, a), await shown(fly, b));
 };
-const body = (all: One[], name: string) => all.find((one) => one.name === name)?.body;
+const body = (all: Array<One>, name: string) => all.find((one) => one.name === name)?.body;
 
 /** The same story at any place both have. */
 const story = async (a: WorkspaceId, b: WorkspaceId) => {
@@ -203,7 +195,7 @@ it("carries a session's MCP server by its address, never a program, and none of 
 	await change(fly, onFly, "Docs", (server) => ({ ...server, alias: "manual" }));
 	await eventually(
 		() => shown(mac, onMac),
-		(all) => (all[0]![1] as typeof web).alias === "manual",
+		(all) => (all[0][1] as typeof web).alias === "manual",
 		"the new alias on the mac",
 	);
 	await remove(mac, onMac, "Docs");

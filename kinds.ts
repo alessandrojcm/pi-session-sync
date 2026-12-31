@@ -2,15 +2,10 @@
 // that says everything it holds, the same on both Pis: how it is read, put in place, and how two changes of it come
 // together. No plugin's own files: only their contracts.
 
-import {
-	type Ctx,
-	type JsonValue,
-	type PiRoamPrincipal,
-	type ThingId,
-	type WorkspaceId,
-	withTicks,
-} from "@earendil-works/pi-roam/v1";
-import { BoardKind, type Item, type ItemId, type NewItem } from "@earendil-works/pi-roam/v1/canvas";
+import { withTicks } from "@earendil-works/pi-roam/v1";
+import type { Ctx, JsonValue, PiRoamPrincipal, ThingId, WorkspaceId } from "@earendil-works/pi-roam/v1";
+import { BoardKind } from "@earendil-works/pi-roam/v1/canvas";
+import type { Item, ItemId, NewItem } from "@earendil-works/pi-roam/v1/canvas";
 import { WidgetKind } from "@earendil-works/pi-roam/v1/html-widgets";
 import { DocumentKind } from "@earendil-works/pi-roam/v1/markdown-documents";
 import { McpServerKind } from "@earendil-works/pi-roam/v1/mcp";
@@ -46,7 +41,9 @@ export type SyncedThings = {
 /** Two changes of a text; where they meet, `prefer`'s. */
 function textMerged(base: string | undefined, mine: string, theirs: string, prefer: Prefer, max: number): Merged {
 	const both = together(base, mine, theirs);
-	if (both !== undefined && Buffer.byteLength(both) <= max) return { body: both, lost: false };
+	if (both !== undefined && Buffer.byteLength(both) <= max) {
+		return { body: both, lost: false };
+	}
 	return prefer === "mine" ? { body: mine, lost: false } : { body: theirs, lost: true };
 }
 
@@ -86,20 +83,30 @@ const widgets: SyncedThings = {
 	Kind: WidgetKind,
 	copy: (pi, key) => thingIdFor(pi, WidgetKind, key),
 	read: async (at, root) => {
-		const widget = await root.get(WidgetKind.contract, at as never);
+		const widget = await root.get(WidgetKind.contract, at);
 		const { html } = await withTicks(widget, "source")!.readVersion({}, root);
 		return textOf({ html, state: widget.widgetState!.value.value } satisfies Widget);
 	},
 	write: async (at, now, next, root) => {
-		const widget = await root.get(WidgetKind.contract, at as never);
+		const widget = await root.get(WidgetKind.contract, at);
 		const [before, after] = [widgetOf(now), widgetOf(next)];
-		if (before.html !== after.html) await withTicks(widget, "write")!.writeVersion({ html: after.html }, root);
-		const ops: unknown[] = [];
-		for (const [key, value] of Object.entries(after.state))
-			if (!Object.hasOwn(before.state, key) || !same(before.state[key], value)) ops.push(["s", [key], value]);
-		for (const key of Object.keys(before.state)) if (!Object.hasOwn(after.state, key)) ops.push(["d", [key]]);
-		for (let from = 0; from < ops.length; from += OPS)
+		if (before.html !== after.html) {
+			await withTicks(widget, "write")!.writeVersion({ html: after.html }, root);
+		}
+		const ops: Array<unknown> = [];
+		for (const [key, value] of Object.entries(after.state)) {
+			if (!Object.hasOwn(before.state, key) || !same(before.state[key], value)) {
+				ops.push(["s", [key], value]);
+			}
+		}
+		for (const key of Object.keys(before.state)) {
+			if (!Object.hasOwn(after.state, key)) {
+				ops.push(["d", [key]]);
+			}
+		}
+		for (let from = 0; from < ops.length; from += OPS) {
 			await withTicks(widget, "read")!.changeState({ ops: ops.slice(from, from + OPS) }, root);
+		}
 	},
 	make: async ({ workspace, name, key }, body, root) => {
 		const { things, by } = await makerOf(root);
@@ -125,8 +132,12 @@ export function valueMerged(
 	theirs: JsonValue | undefined,
 	prefer: Prefer,
 ): JsonValue | undefined {
-	if (same(mine, theirs) || (base !== undefined && same(theirs, base))) return mine;
-	if (base !== undefined && same(mine, base)) return theirs;
+	if (same(mine, theirs) || (base !== undefined && same(theirs, base))) {
+		return mine;
+	}
+	if (base !== undefined && same(mine, base)) {
+		return theirs;
+	}
 	if (isFields(mine) && isFields(theirs)) {
 		const old = isFields(base) ? base : {};
 		const both: Record<string, JsonValue> = {};
@@ -139,7 +150,9 @@ export function valueMerged(
 				: a === undefined || b === undefined
 					? (a ?? b)
 					: valueMerged(was, a, b, prefer);
-			if (value !== undefined) both[key] = value;
+			if (value !== undefined) {
+				both[key] = value;
+			}
 		}
 		return both;
 	}
@@ -168,28 +181,31 @@ const boards: SyncedThings = {
 		// Another shape under one id is no change a board takes: it is drawn anew.
 		const shapes = (item: NewItem) => (item.body.kind === "text" ? { ...item.body, text: "" } : item.body);
 		const redrawn = Object.values(after).filter(
-			(item) => before[item.id] !== undefined && !same(shapes(before[item.id]!), shapes(item)),
+			(item) => before[item.id] !== undefined && !same(shapes(before[item.id]), shapes(item)),
 		);
-		const gone = Object.keys(before).filter((id) => after[id] === undefined) as ItemId[];
+		const gone = Object.keys(before).filter((id) => after[id] === undefined) as Array<ItemId>;
 		const erased = [...gone, ...redrawn.map(({ id }) => id)];
-		for (let from = 0; from < erased.length; from += ITEMS)
+		for (let from = 0; from < erased.length; from += ITEMS) {
 			await board.erase({ items: erased.slice(from, from + ITEMS) }, root);
+		}
 		// By their ids, which rise with time: about the order they were drawn in, the same on both Pis.
 		const added = Object.values(after)
 			.filter((item) => before[item.id] === undefined || redrawn.includes(item))
 			.sort((a, b) => (a.id < b.id ? -1 : 1));
-		for (let from = 0; from < added.length; from += ITEMS)
+		for (let from = 0; from < added.length; from += ITEMS) {
 			await board.add({ items: added.slice(from, from + ITEMS) }, root);
+		}
 		const changes = Object.values(after)
 			.filter((item) => before[item.id] !== undefined && !redrawn.includes(item) && !same(before[item.id], item))
 			.map(({ id, style, body, ...box }) => {
-				const was = before[id]!.body;
+				const was = before[id].body;
 				const text =
 					body.kind === "text" && was.kind === "text" && body.text !== was.text ? { text: body.text } : {};
 				return { item: id, ...box, ...style, ...text };
 			});
-		for (let from = 0; from < changes.length; from += ITEMS)
+		for (let from = 0; from < changes.length; from += ITEMS) {
 			await board.change({ changes: changes.slice(from, from + ITEMS) }, root);
+		}
 	},
 	make: async ({ workspace, name, key }, body, root) => {
 		const { things, by } = await makerOf(root);
@@ -201,10 +217,13 @@ const boards: SyncedThings = {
 		const both: Record<string, NewItem> = {};
 		for (const id of new Set([...Object.keys(b), ...Object.keys(a)])) {
 			const [was, one, other] = [old[id], a[id], b[id]];
-			if (one !== undefined && other !== undefined)
+			if (one !== undefined && other !== undefined) {
 				both[id] = same(one, was) ? other : same(other, was) || prefer === "mine" ? one : other;
+			}
 			// Erased by one: gone, unless the other changed it since.
-			else if (was === undefined || !same(one ?? other, was)) both[id] = (one ?? other)!;
+			else if (was === undefined || !same(one ?? other, was)) {
+				both[id] = (one ?? other)!;
+			}
 		}
 		return { body: textOf(both), lost: false };
 	},
@@ -222,16 +241,22 @@ const servers: SyncedThings = {
 	Kind: McpServerKind,
 	copy: (pi, key) => thingIdFor(pi, McpServerKind, key),
 	read: async (at, root) => {
-		const server = await root.get(McpServerKind.contract, at as never);
+		const server = await root.get(McpServerKind.contract, at);
 		const transport = withTicks(server, "configure")!.transport.value;
-		if (transport?.kind !== "http" || server.source!.value !== null) return undefined;
+		if (transport?.kind !== "http" || server.source!.value !== null) {
+			return undefined;
+		}
 		return textOf({ url: transport.url, alias: server.alias!.value } satisfies McpServer);
 	},
 	write: async (at, now, next, root) => {
 		const server = withTicks(await root.get(McpServerKind.contract, at as never), "configure")!;
 		const [before, after] = [serverOf(now), serverOf(next)];
-		if (before.url !== after.url) await server.setTransport({ transport: { kind: "http", url: after.url } }, root);
-		if (before.alias !== after.alias) await server.setAlias({ alias: after.alias }, root);
+		if (before.url !== after.url) {
+			await server.setTransport({ transport: { kind: "http", url: after.url } }, root);
+		}
+		if (before.alias !== after.alias) {
+			await server.setAlias({ alias: after.alias }, root);
+		}
 	},
 	make: async ({ workspace, name, key }, body, root) => {
 		const { things, by } = await makerOf(root);
@@ -256,4 +281,4 @@ export const KINDS: Readonly<Record<SyncedKind, SyncedThings>> = {
 };
 
 /** What is synced of a project or Global: an MCP server there reaches every session below it, which is each Pi's own. */
-export const PLACE_KINDS: readonly SyncedKind[] = ["document", "widget", "board"];
+export const PLACE_KINDS: ReadonlyArray<SyncedKind> = ["document", "widget", "board"];

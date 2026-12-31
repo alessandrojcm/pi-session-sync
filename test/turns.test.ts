@@ -1,9 +1,12 @@
 // A turn on one Pi as the other one sees it while it goes on, and what is said there meanwhile. Two real Pis.
 import assert from "node:assert/strict";
 import { after, before, it } from "node:test";
-import { type SessionId, uuidv7 } from "@earendil-works/pi-roam/v1";
-import { OtherPi, type Turn } from "../contract.ts";
-import { as, begin, end, eventually, fly, heard, mac, make, named, type Pi, sessions, settle, talk } from "./pis.ts";
+import { uuidv7 } from "@earendil-works/pi-roam/v1";
+import type { SessionId } from "@earendil-works/pi-roam/v1";
+import { OtherPi } from "../contract.ts";
+import type { Turn } from "../contract.ts";
+import { as, begin, end, eventually, fly, heard, mac, make, named, sessions, settle, talk } from "./pis.ts";
+import type { Pi } from "./pis.ts";
 
 const slow = (seconds: number) => `\u0001call bash ${JSON.stringify({ command: `sleep ${seconds}; echo slept` })}`;
 // Answers go by how many the session has: the second message runs a command first, and so does the fourth.
@@ -12,16 +15,18 @@ const SCRIPT = ["first answer", slow(2), "slept well", "third answer", slow(2), 
 before(() => begin([], SCRIPT));
 after(end);
 
-let [onMac, onFly] = ["", ""] as SessionId[];
+let [onMac, onFly] = ["", ""] as Array<SessionId>;
 
 /** What `pi`'s page is shown of the other Pi's turn in `session`, each time it changes, until `done`. */
-const watched = (pi: Pi, session: SessionId, done: (seen: (Turn | null)[]) => boolean) =>
+const watched = (pi: Pi, session: SessionId, done: (seen: Array<Turn | null>) => boolean) =>
 	as(pi, async (ctx) => {
 		const other = await ctx.get(OtherPi, { session });
 		const watch = await other.turn.watch(ctx);
-		const seen: (Turn | null)[] = [watch.value];
+		const seen: Array<Turn | null> = [watch.value];
 		watch.start(async (call) => {
-			if (call.kind === "value") seen.push(call.value);
+			if (call.kind === "value") {
+				seen.push(call.value);
+			}
 		});
 		await eventually(
 			async () => seen,

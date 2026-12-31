@@ -37,7 +37,7 @@ export class Places {
 	}
 
 	/** The texts a merge may still need. */
-	async texts(): Promise<string[]> {
+	async texts(): Promise<Array<string>> {
 		await this.#links.load();
 		return [...this.#links.all()].flatMap(({ mine, theirs }) =>
 			[...Object.values(mine), ...Object.values(theirs)].map(({ text }) => text),
@@ -54,15 +54,20 @@ export class Places {
 		const { device, peer } = this.#settings;
 		await this.#links.load();
 		const theirs = shared.places(peer);
-		for (const [key, workspace] of places)
+		for (const [key, workspace] of places) {
 			await guard(`place ${key}`, () => this.#one(shared, key, workspace, theirs[key], context));
+		}
 		const mine: Record<string, AllMade> = {};
 		for (const key of places.keys()) {
 			const link = this.#links.get(key);
-			if (link !== undefined) mine[key] = link.mine;
+			if (link !== undefined) {
+				mine[key] = link.mine;
+			}
 		}
 		const text = textOf(mine);
-		if (text === this.#published) return;
+		if (text === this.#published) {
+			return;
+		}
 		await shared.publishPlaces(device, mine, this.#texts, context);
 		this.#published = text;
 	}
@@ -78,8 +83,9 @@ export class Places {
 		let link = this.#links.get(key) ?? { mine: {}, theirs: {} };
 		const news = theirs !== undefined && !same(theirs, link.theirs);
 		if (news) {
-			for (const { text } of Object.values(theirs))
+			for (const { text } of Object.values(theirs)) {
 				await this.#texts.fetch(text, () => shared.placeText(peer, text, context));
+			}
 			const prefer = device < peer ? "mine" : "theirs";
 			await this.#made.take(workspace, { base: link.theirs, theirs, prefer }, context);
 			link = { ...link, theirs };
@@ -87,7 +93,9 @@ export class Places {
 		const now = await this.#made.read(workspace, { ...link.mine, ...link.theirs }, context);
 		const held = textOf(now);
 		// What was just taken is said at once: deleted here a moment later, the other Pi has to know it was here.
-		if (news || this.#held.get(key) === held) link = { ...link, mine: now };
+		if (news || this.#held.get(key) === held) {
+			link = { ...link, mine: now };
+		}
 		this.#held.set(key, held);
 		await this.#links.set(key, link);
 	}

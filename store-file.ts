@@ -22,13 +22,17 @@ export type Activity = { readonly entry: number; readonly working: boolean };
 
 /** What a store file holds now; no entry and no work when there is no file yet. */
 export async function activity(file: string): Promise<Activity> {
-	if (!(await exists(file))) return { entry: 0, working: false };
+	if (!(await exists(file))) {
+		return { entry: 0, working: false };
+	}
 	const store = new DatabaseSync(file, { readOnly: true, timeout: 2000 });
 	try {
 		// A worker that only starts has made none of the harness's tables yet; one of them missing alone is a release this
 		// plugin doesn't know, and fails below.
 		const made = store.prepare("SELECT 1 FROM sqlite_master WHERE name LIKE 'pi.harness.durable:%' LIMIT 1").get();
-		if (made === undefined) return { entry: 0, working: false };
+		if (made === undefined) {
+			return { entry: 0, working: false };
+		}
 		const { entry } = store.prepare(`SELECT coalesce(max(id), 0) AS entry FROM ${ENTRIES}`).get() as {
 			entry: number;
 		};
@@ -83,12 +87,15 @@ export async function replace(file: string, body: Uint8Array, entry: number): Pr
 	const store = new DatabaseSync(incoming, { readOnly: true });
 	try {
 		const check = store.prepare("PRAGMA quick_check").get() as Record<string, unknown>;
-		if (Object.values(check)[0] !== "ok") throw new Error("session-sync: the copy received is damaged");
+		if (Object.values(check)[0] !== "ok") {
+			throw new Error("session-sync: the copy received is damaged");
+		}
 	} finally {
 		store.close();
 	}
-	if ((await activity(incoming)).entry !== entry)
+	if ((await activity(incoming)).entry !== entry) {
 		throw new Error("session-sync: the copy received is not the one named");
+	}
 	if (await exists(file)) {
 		// What the log still holds goes into the file before it moves, or the copy kept would lack it.
 		const old = new DatabaseSync(file);
@@ -100,7 +107,9 @@ export async function replace(file: string, body: Uint8Array, entry: number): Pr
 		await rename(file, join(directory, "before-sync.sqlite"));
 	}
 	// A log left beside the new file would be replayed into it.
-	for (const suffix of ["-wal", "-shm"]) await rm(`${file}${suffix}`, { force: true });
+	for (const suffix of ["-wal", "-shm"]) {
+		await rm(`${file}${suffix}`, { force: true });
+	}
 	await rename(incoming, file);
 	// The stream its changes went to is the old store's (`outgoing.ts`).
 	await rm(join(directory, SENT), { recursive: true, force: true });
@@ -110,7 +119,9 @@ async function exists(file: string): Promise<boolean> {
 	return stat(file).then(
 		() => true,
 		(error: NodeJS.ErrnoException) => {
-			if (error.code === "ENOENT") return false;
+			if (error.code === "ENOENT") {
+				return false;
+			}
 			throw error;
 		},
 	);

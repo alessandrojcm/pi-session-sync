@@ -5,21 +5,12 @@ import { cp, mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { after, before, it } from "node:test";
-import {
-	type Ctx,
-	BACKGROUND_CONTEXT as context,
-	idOf,
-	type PiRoamPrincipal,
-	type SessionId,
-	ThingsList,
-	until,
-	uuidv7,
-	type WorkspaceId,
-	withTicks,
-} from "@earendil-works/pi-roam/v1";
+import { BACKGROUND_CONTEXT as context, idOf, ThingsList, until, uuidv7, withTicks } from "@earendil-works/pi-roam/v1";
+import type { Ctx, PiRoamPrincipal, SessionId, WorkspaceId } from "@earendil-works/pi-roam/v1";
 import { ThisDevice } from "@earendil-works/pi-roam/v1/environments";
 import type { ConversationKey } from "@earendil-works/pi-roam/v1/harness";
-import { type DocumentId, DocumentKind } from "@earendil-works/pi-roam/v1/markdown-documents";
+import { DocumentKind } from "@earendil-works/pi-roam/v1/markdown-documents";
+import type { DocumentId } from "@earendil-works/pi-roam/v1/markdown-documents";
 import { makeThing, OneThing, Things } from "@earendil-works/pi-roam/v1/server";
 import { AgentConversation, AgentKind } from "@earendil-works/pi-roam/v1/sessions";
 import { callAnswer } from "@earendil-works/pi-roam/v1/testing";
@@ -34,35 +25,39 @@ import {
 	mac,
 	make,
 	named,
-	type Pi,
 	published,
 	publishedNames,
 	sessions,
 	settle,
 	talk,
 } from "./pis.ts";
+import type { Pi } from "./pis.ts";
 
 const PROJECTS = process.env.PROJECTS_PLUGIN;
 let base: string;
 
 before(async () => {
-	if (PROJECTS === undefined) return;
+	if (PROJECTS === undefined) {
+		return;
+	}
 	base = await realpath(await mkdtemp(join(tmpdir(), "session-sync-projects-")));
-	const left = ["node_modules", ".git", "test", "demo", "docs"];
-	const filter = (path: string) => !left.includes(relative(PROJECTS, path).split("/")[0]!);
+	const left = new Set(["node_modules", ".git", "test", "demo", "docs"]);
+	const filter = (path: string) => !left.has(relative(PROJECTS, path).split("/")[0]);
 	await cp(PROJECTS, base, { recursive: true, filter });
 	const spawn = `return await tools.pi__subagents__tools__spawn({ name: "Real thread", task: "do it" });`;
 	await begin([base], ["hello", callAnswer("codemode", { code: spawn })]);
 });
 after(async () => {
 	await end();
-	if (base !== undefined) await rm(base, { recursive: true, force: true });
+	if (base !== undefined) {
+		await rm(base, { recursive: true, force: true });
+	}
 });
 
 const agentIn = async (session: SessionId, ctx: Ctx<PiRoamPrincipal>) => {
 	const things = await ctx.get(ThingsList, { workspace: session, kind: AgentKind.name, from: "" });
 	const { rows } = await until(things.list, (list) => list.rows.length > 0, ctx);
-	return ctx.get(AgentKind.contract, { workspace: session, thing: idOf(AgentKind, rows[0]!)! });
+	return ctx.get(AgentKind.contract, { workspace: session, thing: idOf(AgentKind, rows[0])! });
 };
 
 /** The session's threads, open and resolved, by name. */
@@ -110,7 +105,9 @@ const inThread = (pi: Pi, session: SessionId, conversation: ConversationKey, say
 		const read = withTicks(feed, "read")!;
 		await until(read.view, (view) => view !== null, ctx);
 		const all = async () => JSON.stringify((await read.entries({ limit: 100, order: "ascending" }, ctx)).items);
-		if (say === undefined) return all();
+		if (say === undefined) {
+			return all();
+		}
 		const answers = (text: string) => text.split('"pi.assistant"').length;
 		const before = answers(await all());
 		await withTicks(feed, "send")!.submit({ parts: [say], whenBusy: "followUp", requestId: uuidv7() }, ctx);
@@ -136,7 +133,7 @@ it("lists a session's threads and its project on the other Pi", { skip }, async 
 		(all) => all.open.length === 1,
 		"the thread",
 	);
-	thread = open[0]!.conversation;
+	thread = open[0].conversation;
 	onFly = await named(fly, "Garden");
 	const there = await eventually(
 		() => threads(fly, onFly),
@@ -194,12 +191,13 @@ it("keeps what both Pis added at once, in one session", { skip }, async () => {
 	for (const [pi, session] of [
 		[mac, onMac],
 		[fly, onFly],
-	] as const)
+	] as const) {
 		await eventually(
 			() => contextOf(pi, session),
 			(project) => ["- clay soil", "- from mac", "- from fly"].every((line) => project!.memory.includes(line)),
 			"both lines",
 		);
+	}
 	await settle();
 	assert.equal((await contextOf(mac, onMac))!.memory, (await contextOf(fly, onFly))!.memory);
 	assert.deepEqual([(await sessions(mac)).length, (await sessions(fly)).length], [1, 1]);
@@ -245,39 +243,41 @@ it("carries a document, its pin and its view, and both Pis' edits of it", { skip
 		(all) => all.length === 1,
 		"the document on fly",
 	);
-	assert.deepEqual([there!.name, there!.text], ["Plan", input.markdown]);
+	assert.deepEqual([there.name, there.text], ["Plan", input.markdown]);
 	const pinned = await eventually(
 		() => contextOf(fly, onFly),
 		(project) => project!.artifacts.length === 1,
 		"its pin on fly",
 	);
-	assert.deepEqual([pinned!.artifacts[0]!.thing, pinned!.views[0]!.artifact!.thing], [there!.thing, there!.thing]);
+	assert.deepEqual([pinned!.artifacts[0].thing, pinned!.views[0].artifact!.thing], [there.thing, there.thing]);
 	await settle();
 	// Different lines at once: one text with both.
 	await Promise.all([
 		write(mac, onMac, thing, "# Plan\n\nsow beans\n\nwater\n\nharvest"),
-		write(fly, onFly, there!.thing, "# Plan\n\nsow\n\nwater\n\nharvest in June"),
+		write(fly, onFly, there.thing, "# Plan\n\nsow\n\nwater\n\nharvest in June"),
 	]);
 	const both = "# Plan\n\nsow beans\n\nwater\n\nharvest in June";
 	const pis = [
 		[mac, onMac],
 		[fly, onFly],
 	] as const;
-	for (const [pi, session] of pis)
+	for (const [pi, session] of pis) {
 		await eventually(
 			() => documents(pi, session),
-			(all) => all.length === 1 && all[0]!.text === both,
+			(all) => all.length === 1 && all[0].text === both,
 			"both edits",
 		);
+	}
 	await settle();
 	// The same line at once: both versions, on both Pis.
-	await Promise.all([write(mac, onMac, thing, "mac's"), write(fly, onFly, there!.thing, "fly's")]);
-	for (const [pi, session] of pis)
+	await Promise.all([write(mac, onMac, thing, "mac's"), write(fly, onFly, there.thing, "fly's")]);
+	for (const [pi, session] of pis) {
 		await eventually(
 			() => documents(pi, session),
 			(all) => all.length === 2 && ["mac's", "fly's"].every((text) => all.some((one) => one.text === text)),
 			"both versions",
 		);
+	}
 	await settle();
 	const texts = async (pi: Pi, session: SessionId) =>
 		(await documents(pi, session)).map(({ name, text }) => [name, text]);
@@ -290,7 +290,7 @@ it("deletes a document there too, with its pin", { skip }, async () => {
 	await fly.t.host.root(async (ctx) => (await ctx.get(Things, {})).remove({ thing: plan.thing }, ctx), context);
 	await eventually(
 		() => documents(mac, onMac),
-		(left) => left.length === 1 && left[0]!.name !== "Plan",
+		(left) => left.length === 1 && left[0].name !== "Plan",
 		"the document gone on the mac",
 	);
 	await settle();

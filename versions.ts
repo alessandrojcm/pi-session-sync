@@ -9,7 +9,7 @@ import type { Extras } from "./extras.ts";
 export type Head = {
 	/** This version, and the ones it came from, newest first. */
 	readonly version: string;
-	readonly before: readonly string[];
+	readonly before: ReadonlyArray<string>;
 	/** The Pi that wrote the version's snapshot: the folder it is in. */
 	readonly by: string;
 	/** The newest transcript entry in it. */
@@ -74,7 +74,7 @@ export type Step = "nothing" | "publish" | "pull" | "acknowledge" | "split";
 const KEPT = 200;
 
 /** The versions a version after `head` came from. */
-export function lineage(head: Head | null): string[] {
+export function lineage(head: Head | null): Array<string> {
 	return head === null ? [] : [head.version, ...head.before].slice(0, KEPT);
 }
 
@@ -100,17 +100,31 @@ export function decide(args: {
 	readonly peer: string;
 }): Step {
 	const { mine, news, theirs, device, peer } = args;
-	if (theirs === null) return news || mine === null ? "publish" : "nothing";
-	if (mine === null) return news ? "split" : "pull";
-	if (theirs.version === mine.version || mine.before.includes(theirs.version)) return news ? "publish" : "nothing";
-	// One transcript on both: only a title or `extras` differ, which merge, also into a session that went on here.
-	if (contentOf(theirs) === contentOf(mine)) {
-		if (theirs.before.includes(mine.version) || device > peer) return "pull";
+	if (theirs === null) {
+		return news || mine === null ? "publish" : "nothing";
+	}
+	if (mine === null) {
+		return news ? "split" : "pull";
+	}
+	if (theirs.version === mine.version || mine.before.includes(theirs.version)) {
 		return news ? "publish" : "nothing";
 	}
-	if (theirs.before.includes(mine.version)) return news ? "split" : "pull";
+	// One transcript on both: only a title or `extras` differ, which merge, also into a session that went on here.
+	if (contentOf(theirs) === contentOf(mine)) {
+		if (theirs.before.includes(mine.version) || device > peer) {
+			return "pull";
+		}
+		return news ? "publish" : "nothing";
+	}
+	if (theirs.before.includes(mine.version)) {
+		return news ? "split" : "pull";
+	}
 	// Both published from one version.
-	if (light(mine, theirs)) return news ? "split" : "pull";
-	if (light(theirs, mine)) return news ? "publish" : "nothing";
+	if (light(mine, theirs)) {
+		return news ? "split" : "pull";
+	}
+	if (light(theirs, mine)) {
+		return news ? "publish" : "nothing";
+	}
 	return device < peer ? (news ? "publish" : "nothing") : "split";
 }
