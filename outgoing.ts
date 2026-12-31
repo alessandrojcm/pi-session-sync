@@ -62,7 +62,7 @@ export class Turns {
 		await this.#which();
 		let begun = false;
 		let failed = false;
-		for (let last = 0; !signal?.aborted; ) {
+		for (let last = 0; !signal?.aborted;) {
 			const changed = new Promise<void>((resolve) => {
 				this.#wake = resolve;
 			});

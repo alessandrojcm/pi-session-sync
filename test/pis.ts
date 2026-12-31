@@ -91,9 +91,7 @@ async function start(
 			? await t.host.root(
 					async (ctx) =>
 						(await until(
-							(
-								await ctx.get(OneThing, { kind: ThisDevice.name })
-							).thing,
+							(await ctx.get(OneThing, { kind: ThisDevice.name })).thing,
 							(thing) => thing !== "",
 							ctx,
 						)) as string,

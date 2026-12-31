@@ -62,9 +62,9 @@ Then `~/.config/pi/session-sync.json` on each Pi, for its user alone (0600); wit
 
 ```json
 {
-  "device": "mac",
-  "peer": "fly",
-  "streams": { "url": "https://pi-session-sync.example.workers.dev", "token": "...", "key": "..." }
+	"device": "mac",
+	"peer": "fly",
+	"streams": { "url": "https://pi-session-sync.example.workers.dev", "token": "...", "key": "..." }
 }
 ```
 

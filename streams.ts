@@ -67,7 +67,7 @@ export class Streams {
 	/** What the log `name` has after `from`; `undefined` where there is no such log. */
 	async read<T>(name: string, from: string = START, signal?: AbortSignal | undefined): Promise<Page<T> | undefined> {
 		const items: T[] = [];
-		for (let next = from; ; ) {
+		for (let next = from; ;) {
 			const answer = await this.#ask("GET", name, { query: { offset: next }, ok: [200, 404, 410], signal });
 			if (answer.status !== 200) return undefined;
 			const page = await this.#page<T>(name, answer);
@@ -147,7 +147,7 @@ export class Streams {
 
 	async get(name: string, signal?: AbortSignal | undefined): Promise<Uint8Array | undefined> {
 		const pieces: Uint8Array[] = [];
-		for (let next = START; ; ) {
+		for (let next = START; ;) {
 			const answer = await this.#ask("GET", name, { query: { offset: next }, ok: [200, 404, 410], signal });
 			if (answer.status !== 200) return undefined;
 			pieces.push(new Uint8Array(await answer.arrayBuffer()));

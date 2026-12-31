@@ -5,5 +5,5 @@
 	"compatibility_date": "2026-12-01",
 	"durable_objects": { "bindings": [{ "name": "STREAMS", "class_name": "StreamStore" }] },
 	"migrations": [{ "tag": "v1", "new_sqlite_classes": ["StreamStore"] }],
-	"observability": { "enabled": false }
+	"observability": { "enabled": false },
 }

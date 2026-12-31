@@ -380,22 +380,18 @@ class Sync {
 		const { device, peer } = this.#settings;
 		await this.#states.load();
 		const theirs = shared.states(peer);
-		const sessions = [...this.#links.entries()].map(
-			([name, { session }]): Known => ({
-				key: `session:${name}`,
-				workspace: session as string as WorkspaceId,
-				retire: () => this.#retire(shared, name, context),
-				forget: () => this.#links.drop(name),
-			}),
-		);
-		const projects = (await this.#projects.known()).map(
-			([key, workspace]): Known => ({
-				key: `project:${key}`,
-				workspace,
-				retire: () => this.#retireProject(workspace, theirs, context),
-				forget: () => this.#projects.forget(key),
-			}),
-		);
+		const sessions = [...this.#links.entries()].map(([name, { session }]): Known => ({
+			key: `session:${name}`,
+			workspace: session as string as WorkspaceId,
+			retire: () => this.#retire(shared, name, context),
+			forget: () => this.#links.drop(name),
+		}));
+		const projects = (await this.#projects.known()).map(([key, workspace]): Known => ({
+			key: `project:${key}`,
+			workspace,
+			retire: () => this.#retireProject(workspace, theirs, context),
+			forget: () => this.#projects.forget(key),
+		}));
 		// A project comes back before the sessions in it, and goes after them.
 		const back = projects.filter(({ key }) => theirs[key]?.alive === true);
 		const guard = (key: string, step: () => Promise<void>) => this.#guard(key, context, step);
@@ -792,7 +788,7 @@ class Sync {
 			const list = await held.list.watch(root);
 			list.start(async () => {});
 			try {
-				for (let rows = -1; held.list.value.moreAfter && held.list.value.rows.length > rows; ) {
+				for (let rows = -1; held.list.value.moreAfter && held.list.value.rows.length > rows;) {
 					rows = held.list.value.rows.length;
 					await held.more(root);
 				}

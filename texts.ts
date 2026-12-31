@@ -95,7 +95,7 @@ function kept(old: readonly string[], now: readonly string[]): (number | undefin
 				old[from + i] === now[from + j]
 					? longest[(i + 1) * width + j + 1]! + 1
 					: Math.max(longest[(i + 1) * width + j]!, longest[i * width + j + 1]!);
-	for (let i = 0, j = 0; i < rows && j < columns; )
+	for (let i = 0, j = 0; i < rows && j < columns;)
 		if (old[from + i] === now[from + j]) at[from + i++] = from + j++;
 		else if (longest[(i + 1) * width + j]! >= longest[i * width + j + 1]!) i++;
 		else j++;
