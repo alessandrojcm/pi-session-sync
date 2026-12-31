@@ -50,6 +50,7 @@ import { type ProjectLink, Projects } from "./projects.ts";
 import { serveOtherPi, serveOutgoing } from "./served.ts";
 import { type Settings, settingsIn } from "./settings.ts";
 import { Shared } from "./shared.ts";
+import { ALIVE_MS } from "./slots.ts";
 import { type Known, type PublishedStates, type State, States } from "./states.ts";
 import { activity, replace, sentOf, snapshot } from "./store-file.ts";
 import { Streams } from "./streams.ts";
@@ -71,6 +72,9 @@ const LiveProjects = sessionSyncPlugin.selection("live-projects", { kinds: [Proj
 const EVERY_MS = 10_000;
 const AWAY_MS = 5000;
 
+/** Between two looks for the settings, while there are none. */
+const LOOK_MS = 1000;
+
 /** Every how many passes the texts no link names any more are dropped. */
 const TIDY_PASSES = 1000;
 
@@ -85,7 +89,7 @@ export default defineFacet((host) => {
 			// Not set up on this Pi: nothing to do until its file is there.
 			let found = await settingsIn(runtime.value.home);
 			while (found === undefined) {
-				await sleep(EVERY_MS, ctx);
+				await sleep(LOOK_MS, ctx);
 				found = await settingsIn(runtime.value.home);
 			}
 			const settings = found;
@@ -163,6 +167,7 @@ class Sync {
 		this.incoming = new Incoming({
 			streams,
 			peer: settings.peer,
+			aliveMs: settings.aliveMs ?? ALIVE_MS,
 			folder: join(runtime.dataDir, "session-sync-turns"),
 			here: (theirs) => this.#hereOf(theirs),
 			changed: (session, turn) => desk.turn(session, turn),
@@ -184,6 +189,7 @@ class Sync {
 		await this.#desk.open(new JsonFile<Kept>(join(this.#runtime.dataDir, "session-sync-waiting.json")), {
 			device: this.#settings.device,
 			...this.#settings.streams,
+			aliveMs: this.#settings.aliveMs ?? ALIVE_MS,
 		});
 		this.#desk.wake = () => this.wake();
 		this.#desk.goOn = (session) => this.#goOn(session);

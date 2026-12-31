@@ -10,7 +10,7 @@ import {
 	type SessionSyncUploader,
 	uploadSession,
 } from "@earendil-works/pi-roam/v1/worker";
-import { ALIVE_MS, type Now, nowOf, type Said, type Sent, turnsOf } from "./slots.ts";
+import { type Now, nowOf, type Said, type Sent, turnsOf } from "./slots.ts";
 import { SENT } from "./store-file.ts";
 import type { Streams } from "./streams.ts";
 
@@ -28,6 +28,7 @@ export class Turns {
 	readonly #streams: Streams;
 	readonly #device: string;
 	readonly #session: string;
+	readonly #aliveMs: number;
 	readonly #folder: string;
 	readonly #state: FileSyncStateStore;
 	#sent: Sent | undefined;
@@ -39,11 +40,13 @@ export class Turns {
 		readonly device: string;
 		readonly session: string;
 		readonly dir: string;
+		readonly aliveMs: number;
 	}) {
 		this.#store = options.store;
 		this.#streams = options.streams;
 		this.#device = options.device;
 		this.#session = options.session;
+		this.#aliveMs = options.aliveMs;
 		this.#folder = join(options.dir, SENT);
 		this.#state = new FileSyncStateStore(new NodeExecutionEnv({ cwd: options.dir }), this.#folder);
 	}
@@ -74,7 +77,7 @@ export class Turns {
 				}
 				const sent = await this.#flush(context);
 				if (sent) last = Date.now();
-				else if (goes && Date.now() - last >= ALIVE_MS) {
+				else if (goes && Date.now() - last >= this.#aliveMs) {
 					await this.#say({ at: Date.now(), alive: true }, signal);
 					last = Date.now();
 				}
@@ -93,7 +96,7 @@ export class Turns {
 				await pause(AGAIN_MS, undefined, signal);
 				continue;
 			}
-			await pause(ALIVE_MS, changed, signal);
+			await pause(this.#aliveMs, changed, signal);
 			await pause(TOGETHER_MS, undefined, signal);
 		}
 	}

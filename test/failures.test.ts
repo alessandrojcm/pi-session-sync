@@ -25,7 +25,7 @@ import {
 
 const slow = (seconds: number) =>
 	`\u0001call bash ${JSON.stringify({ command: `[ -e slow ] && sleep 90; sleep ${seconds}; echo slept` })}`;
-const SCRIPT = ["first answer", slow(6), "slept well"];
+const SCRIPT = ["first answer", slow(3), "slept well"];
 
 before(() => begin([], SCRIPT));
 after(end);
@@ -119,7 +119,7 @@ it("says that the other Pi is gone, goes on from the last answer when asked to, 
 	await becomes(fly, onFly, "working");
 	await say(fly, onFly, "said meanwhile");
 	const back = cutOff("mac");
-	await becomes(fly, onFly, "offline").catch(() => becomes(fly, onFly, "offline"));
+	await becomes(fly, onFly, "offline");
 	assert.deepEqual(await there(fly, onFly, ({ waiting }) => waiting), ["said meanwhile"]);
 	assert.deepEqual(await talk(fly, onFly), ["about Gone", "first answer"]);
 	await as(fly, async (ctx) => (await ctx.get(OtherPi, { session: onFly })).goOn(ctx));

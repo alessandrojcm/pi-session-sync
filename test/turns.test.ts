@@ -7,7 +7,7 @@ import { as, begin, end, eventually, fly, heard, mac, make, named, type Pi, sess
 
 const slow = (seconds: number) => `\u0001call bash ${JSON.stringify({ command: `sleep ${seconds}; echo slept` })}`;
 // Answers go by how many the session has: the second message runs a command first, and so does the fourth.
-const SCRIPT = ["first answer", slow(4), "slept well", "third answer", slow(4), "slept again"];
+const SCRIPT = ["first answer", slow(2), "slept well", "third answer", slow(2), "slept again"];
 
 before(() => begin([], SCRIPT));
 after(end);
@@ -52,7 +52,7 @@ it("shows a turn as it goes on, and ends with the session itself", async () => {
 				doing === "tools" &&
 				items[0]?.kind === "said" &&
 				items[0].text === "two" &&
-				items.some((item) => item.kind === "tool" && item.name === "bash" && item.about.startsWith("sleep 4")),
+				items.some((item) => item.kind === "tool" && item.name === "bash" && item.about.startsWith("sleep 2")),
 		),
 		JSON.stringify(seen, null, 1),
 	);

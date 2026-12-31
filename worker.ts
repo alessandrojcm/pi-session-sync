@@ -36,7 +36,14 @@ export default defineFacet((host) => {
 					});
 					const to = outgoing.to.value;
 					if (to !== null && (await working())) {
-						turns ??= new Turns({ store, streams: new Streams(to), device: to.device, session, dir });
+						turns ??= new Turns({
+							store,
+							streams: new Streams(to),
+							device: to.device,
+							session,
+							dir,
+							aliveMs: to.aliveMs,
+						});
 						const sender = turns;
 						wake = () => sender.changed();
 						sending.set(1);

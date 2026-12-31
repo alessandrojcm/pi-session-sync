@@ -105,6 +105,7 @@ async function start(
 			device,
 			peer,
 			streams: streams(device),
+			aliveMs: 1000,
 			everyMs: Number(process.env.EVERY_MS ?? 300),
 			...(machine === undefined ? {} : { peerMachine: machine }),
 		}),
@@ -129,6 +130,9 @@ export const publishedNames = async (device: string) =>
 	(await published(device))
 		.paths()
 		.flatMap((path) => (path.endsWith("/head.json") ? [path.slice(0, -"/head.json".length)] : []));
+
+/** A few passes: what is said once a thing stood still for one is said by then. */
+const QUIET_MS = 1500;
 
 const ROOT = join(import.meta.dirname, "..");
 
@@ -166,6 +170,7 @@ class Line {
 		this.#server = createServer((asked, answer) => {
 			if (this.down) return void asked.socket.destroy();
 			const { method, headers, url } = asked;
+			if (method !== "GET" && method !== "HEAD") written = Date.now();
 			const on = request(`${to}${url}`, { method, headers }, (got) => {
 				answer.writeHead(got.statusCode!, got.headers);
 				got.pipe(answer);
@@ -312,7 +317,7 @@ const talkOnce = (pi: Pi, session: SessionId, text?: string): Promise<string[]> 
 
 export async function eventually<T>(look: () => Promise<T>, done: (value: T) => boolean, what: string): Promise<T> {
 	let last: T | undefined;
-	for (const end = Date.now() + 30_000; Date.now() < end; await new Promise((resolve) => setTimeout(resolve, 200))) {
+	for (const end = Date.now() + 30_000; Date.now() < end; await new Promise((resolve) => setTimeout(resolve, 100))) {
 		last = await look();
 		if (done(last)) return last;
 	}
@@ -335,5 +340,10 @@ export const heard = (pi: Pi, session: SessionId, text: string) =>
 		(said) => said.includes(text),
 		text,
 	);
-/** Several passes of both Pis. */
-export const settle = () => new Promise((resolve) => setTimeout(resolve, 4000));
+/** When a Pi last wrote to the service. */
+let written = 0;
+/** Until neither Pi had anything to say for a few passes. */
+export const settle = async () => {
+	written = Date.now();
+	while (Date.now() - written < QUIET_MS) await new Promise((resolve) => setTimeout(resolve, 100));
+};

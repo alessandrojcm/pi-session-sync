@@ -25,7 +25,7 @@ export const Outgoing = sessionSyncPlugin.remote("outgoing", {
 	params: {},
 	hostAddress: () => Server(),
 	admission: obj({ session: SessionId }),
-	state: { to: union([obj({ device: str(), url: str(), token: str(), key: str() }), nul()]) },
+	state: { to: union([obj({ device: str(), url: str(), token: str(), key: str(), aliveMs: int() }), nul()]) },
 	methods: {
 		/** A turn ended and all of it was sent: its session is ready to be published. */
 		ended: method(),

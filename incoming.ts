@@ -13,13 +13,13 @@ import {
 } from "@earendil-works/pi-roam/v1";
 import { openNodeSqliteDatabase, pullSession, type SessionSyncStore } from "@earendil-works/pi-roam/v1/server";
 import type { Turn } from "./contract.ts";
-import { ALIVE_MS, type Now, nowOf, type Said, type Slot, turnsOf } from "./slots.ts";
+import { type Now, nowOf, type Said, type Slot, turnsOf } from "./slots.ts";
 import { activity, snapshot } from "./store-file.ts";
 import type { Streams } from "./streams.ts";
 import { readTurn } from "./turn.ts";
 
-/** Nothing heard from a working Pi for this long: it is off, asleep or cut off. */
-const SILENT_MS = 3 * ALIVE_MS;
+/** A working Pi that left out this many signs of life is off, asleep or cut off. */
+const MISSED = 3;
 const AGAIN_MS = 3000;
 
 /** This Pi's side of a session of the other Pi's: its id here and its store file. */
@@ -28,6 +28,7 @@ export type Here = { readonly session: string; readonly file: string };
 export class Incoming {
 	readonly #streams: Streams;
 	readonly #peer: string;
+	readonly #aliveMs: number;
 	readonly #folder: string;
 	readonly #here: (theirs: string) => Here | undefined;
 	readonly #changed: (session: string, turn: Turn | null) => void;
@@ -38,6 +39,7 @@ export class Incoming {
 	constructor(options: {
 		readonly streams: Streams;
 		readonly peer: string;
+		readonly aliveMs: number;
 		readonly folder: string;
 		/** This Pi's session for one of the other's; `undefined` while it has none. */
 		readonly here: (theirs: string) => Here | undefined;
@@ -48,6 +50,7 @@ export class Incoming {
 	}) {
 		this.#streams = options.streams;
 		this.#peer = options.peer;
+		this.#aliveMs = options.aliveMs;
 		this.#folder = options.folder;
 		this.#here = options.here;
 		this.#changed = options.changed;
@@ -59,7 +62,7 @@ export class Incoming {
 		const signal = context.abortSignal ?? new AbortController().signal;
 		await rm(this.#folder, { recursive: true, force: true });
 		await mkdir(this.#folder, { recursive: true, mode: 0o700 });
-		const look = setInterval(() => void this.refresh(), ALIVE_MS / 2);
+		const look = setInterval(() => void this.refresh(), this.#aliveMs / 2);
 		try {
 			await lines<Now>(this.#streams, nowOf(this.#peer), signal, context, async (items) => {
 				// Only the last word on each session counts.
@@ -156,7 +159,7 @@ export class Incoming {
 		turn.shown = { entry: read.entry };
 		turn.arrived = turn.over && entry >= read.entry;
 		if (turn.arrived || turn.dismissed) return this.#changed(here.session, null);
-		const state = turn.over ? "arriving" : Date.now() - turn.heard > SILENT_MS ? "offline" : "working";
+		const state = turn.over ? "arriving" : Date.now() - turn.heard > MISSED * this.#aliveMs ? "offline" : "working";
 		this.#changed(here.session, { device: this.#peer, state, ...read });
 	}
 }

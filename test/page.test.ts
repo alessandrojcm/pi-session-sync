@@ -8,7 +8,7 @@ import { SignIns } from "@earendil-works/pi-roam/v1/server/sign-in";
 import { BROWSER_SKIP, Browser, DESKTOP, PHONE } from "@earendil-works/pi-roam/v1/testing";
 import { begin, end, fly, heard, mac, make, named, type Pi, settle, talk } from "./pis.ts";
 
-const slow = `\u0001call bash ${JSON.stringify({ command: "sleep 6; echo slept" })}`;
+const slow = `\u0001call bash ${JSON.stringify({ command: "sleep 3; echo slept" })}`;
 const SCRIPT = ["The first answer.", slow, "## Slept well\n\nIt took **six seconds**:\n\n- one\n- two"];
 /** Where to leave pictures of the page, to look at. */
 const SHOTS = process.env.SHOTS;
@@ -63,7 +63,7 @@ it("shows the turn, keeps what is written for after it, and goes on here", { ski
 	await shot("1-before");
 	const turn = talk(mac, onMac, "How did you sleep?");
 	await page.wait(`document.querySelector('[data-session-sync-tool="running"]')`);
-	assert.match(await page.text("[data-session-sync-turn]"), /How did you sleep\?[\s\S]*sleep 6[\s\S]*mac/);
+	assert.match(await page.text("[data-session-sync-turn]"), /How did you sleep\?[\s\S]*sleep 3[\s\S]*mac/);
 	await shot("2-working");
 	await page.click("[data-composer] [contenteditable], [data-composer] textarea");
 	await page.type("[data-composer] [contenteditable], [data-composer] textarea", "And now on fly");

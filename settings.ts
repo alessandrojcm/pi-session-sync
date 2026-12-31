@@ -13,7 +13,8 @@ const Device = str({ min: 1, max: 40, pattern: "^[a-z0-9][a-z0-9-]*$" });
  * `device` is this Pi's name and `peer` the other one's. `streams` is the service both reach: its address, the token it
  * lets them in by, and the key everything is encrypted with, which only the two Pis have. `peerMachine` is the machine
  * the other Pi runs on, as a machine thing of this one, so projects on its disk are here too; `everyMs`: at most this
- * long between two passes.
+ * long between two passes; `aliveMs`: how often a working Pi says that it is there (three times that without a word: it is
+ * gone).
  */
 const Settings = obj({
 	device: Device,
@@ -25,6 +26,7 @@ const Settings = obj({
 	}),
 	peerMachine: opt(str({ min: 1, max: 200 })),
 	everyMs: opt(int({ min: 100 })),
+	aliveMs: opt(int({ min: 100 })),
 });
 export type Settings = Static<typeof Settings>;
 

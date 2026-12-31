@@ -21,7 +21,7 @@ export class Desk {
 	readonly #turns = new Map<string, Turn>();
 	readonly #listeners = new Set<(session: string) => void>();
 	/** Where workers send turns; `null` until sync is set up. */
-	to: { device: string; url: string; token: string; key: string } | null = null;
+	to: { device: string; url: string; token: string; key: string; aliveMs: number } | null = null;
 	/** What a page asked of the sync; does nothing while there is none. */
 	goOn: (session: string) => void = () => {};
 	claim: (session: string) => Promise<boolean> = async () => true;

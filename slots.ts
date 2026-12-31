@@ -43,5 +43,5 @@ export type Sent = {
 	readonly over: boolean;
 };
 
-/** A working Pi says something at least this often. */
+/** A working Pi says something at least this often, where the settings don't say. */
 export const ALIVE_MS = 10_000;
