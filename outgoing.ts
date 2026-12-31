@@ -97,6 +97,8 @@ export class Turns {
 				}
 				// oxlint-disable-next-line no-useless-assignment -- read when the next round fails too: said once.
 				failed = true;
+				// The service may have lost what it had: looked at again before the next send.
+				begun = false;
 				// The service was away: a turn nobody could follow needs no end.
 				if (!goes) {
 					return;

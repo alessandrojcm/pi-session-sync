@@ -28,6 +28,9 @@ export class StreamStore extends DurableObject {
 	async fetch(request) {
 		const url = new URL(request.url);
 		const name = decodeURIComponent(url.pathname.slice(1));
+		if (name === "" && request.method === "DELETE") {
+			return this.#clear();
+		}
 		if (name === "" || name.endsWith("/")) {
 			return this.#listen(request, name);
 		}
@@ -106,6 +109,19 @@ export class StreamStore extends DurableObject {
 	webSocketClose(socket, code) {
 		// 1005 and 1006 say that there was no code; neither may be sent.
 		socket.close(code === 1005 || code === 1006 ? 1000 : code);
+	}
+
+	/** Throws everything away: what is there can't be read once the Pis have a new key. They tell it all again. */
+	#clear() {
+		this.ctx.storage.transactionSync(() => {
+			// The numbers go on from where they are: an offset a Pi still has never means something new.
+			this.ctx.storage.sql.exec("DELETE FROM messages");
+			this.ctx.storage.sql.exec("DELETE FROM streams");
+		});
+		for (const socket of this.ctx.getWebSockets()) {
+			socket.close(1000);
+		}
+		return answer(204);
 	}
 
 	#listen(request, folder) {

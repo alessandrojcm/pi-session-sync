@@ -40,6 +40,12 @@ export class Desk {
 		}
 	}
 
+	/** Workers send turns by another token and key from now on. */
+	use(secrets: { readonly token: string; readonly key: string }): void {
+		this.to = this.to && { ...this.to, ...secrets };
+		this.#tell("");
+	}
+
 	/** Calls `listener` at each change of a session; answers its removal. */
 	listen(listener: (session: string) => void): () => void {
 		this.#listeners.add(listener);

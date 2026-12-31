@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.7.1]
+
+- The token and the key may come from a program, such as [fnox](https://fnox.jdx.dev), so no settings file holds them.
+- A new token and key are taken up as they are changed, also in the middle of a turn. A session at work kept the old
+  token, and its turns weren't sent.
+- The service can be cleared (`DELETE /`, with the token), as a new key needs. **Deploy `service/` again.**
+
 ## [0.7.0]
 
 - A document changed again right after the other Pi took the last change keeps the newer text. It went back to the

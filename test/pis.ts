@@ -1,9 +1,9 @@
 // Two real Pi servers with the plugin, syncing through one stream service by themselves, for tests that only act and wait.
 import { setTimeout as sleep } from "node:timers/promises";
 import { once } from "node:events";
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { createServer, request } from "node:http";
-import type { Server } from "node:http";
+import type { IncomingMessage, Server } from "node:http";
 import { request as secure } from "node:https";
 import { connect } from "node:net";
 import { join } from "node:path";
@@ -168,6 +168,8 @@ class Line {
 	down = false;
 	/** How often the service lost everything: each time, all is at another place in it. */
 	lost = 0;
+	/** The token it lets in from now on, once it was changed. */
+	token: string | undefined;
 	readonly #server: Server;
 	readonly #sockets = new Set<Duplex>();
 
@@ -175,6 +177,9 @@ class Line {
 		this.#server = createServer((asked, answer) => {
 			if (this.down) {
 				return void asked.socket.destroy();
+			}
+			if (!this.#letsIn(asked)) {
+				return void answer.writeHead(401).end();
 			}
 			const { method, headers } = asked;
 			const url = this.#place(asked.url!);
@@ -192,7 +197,7 @@ class Line {
 		});
 		// The line that rings, as it is.
 		this.#server.on("upgrade", (asked, socket) => {
-			if (this.down) {
+			if (this.down || !this.#letsIn(asked)) {
 				return void socket.destroy();
 			}
 			const { hostname, host, port, protocol } = new URL(to);
@@ -215,6 +220,13 @@ class Line {
 				});
 			}
 		});
+	}
+
+	/** Whether `asked` has the token; the service itself goes on with the first one. */
+	#letsIn({ headers }: IncomingMessage): boolean {
+		const lets = this.token === undefined || headers.authorization === `Bearer ${this.token}`;
+		headers.authorization = `Bearer ${streams().token}`;
+		return lets;
 	}
 
 	#place(url: string): string {
@@ -248,6 +260,21 @@ export function loseEverything(): void {
 		line.lost++;
 	}
 	back();
+}
+
+/** Another token, another key and an empty service, as when they were read by someone; each Pi's settings after it. */
+export async function changeSecrets(token: string, key: string): Promise<void> {
+	for (const line of Object.values(lines)) {
+		line.token = token;
+	}
+	loseEverything();
+	for (const { t } of [mac, fly]) {
+		const file = join(t.home, ".config", "pi", "session-sync.json");
+		const settings = JSON.parse(await readFile(file, "utf8")) as { streams: object };
+		const print = (text: string) => ({ command: [process.execPath, "-p", JSON.stringify(text)] });
+		const changed = { ...settings, streams: { ...settings.streams, token: print(token), key: print(key) } };
+		await writeFile(file, JSON.stringify(changed));
+	}
 }
 
 /** Cuts `devices` off from the service; what it answers joins them again. */

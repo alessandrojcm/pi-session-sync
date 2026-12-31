@@ -69,7 +69,13 @@ Then `~/.config/pi/session-sync.json` on each Pi, for its user alone (0600); wit
 ```
 
 `token` is the service's; `key` is any long random text, the same on both Pis and nowhere else. Who has both reads every
-session. `"peerMachine"` is the thing id of the machine the other Pi itself runs on: with it, projects on that Pi's own
+session. Either may be a program that prints it instead, by its whole path, so the secret is in no file here:
+`"token": { "command": ["/path/to/fnox", "-c", "/path/to/fnox.toml", "get", "SESSION_SYNC_TOKEN"] }`.
+
+To change both: a new `TOKEN` for the service, `DELETE /` with it (what is there can't be read with a new key; the Pis
+tell it all again), then on each Pi the key first and the token last. They notice by themselves.
+
+`"peerMachine"` is the thing id of the machine the other Pi itself runs on: with it, projects on that Pi's own
 disk are here too.
 
 `sprite-machines.ts` is a copy of the Sprites plugin's `machines.ts`, and `project-contexts.ts` one of the Projects fork's

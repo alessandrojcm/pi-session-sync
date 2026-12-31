@@ -9,6 +9,7 @@ import { OtherPi } from "../contract.ts";
 import {
 	as,
 	begin,
+	changeSecrets,
 	cutOff,
 	end,
 	eventually,
@@ -162,5 +163,22 @@ it("keeps both when the other Pi had ended its turn while it was away", async ()
 			(all) => all.filter(({ name }) => name.startsWith("Late")).length === 2,
 			"both versions",
 		);
+	}
+});
+
+it("goes on with a new token and key while a turn is on, one session still", async () => {
+	const { onMac, onFly } = await both("Rotated");
+	const turn = talk(mac, onMac, "said before");
+	await becomes(fly, onFly, "working");
+	await changeSecrets("another token", "another key that only the two Pis have");
+	await turn;
+	await heard(fly, onFly, "slept well");
+	await settle();
+	await talk(fly, onFly, "said after");
+	await heard(mac, onMac, "said after");
+	await settle();
+	assert.deepEqual(await talk(mac, onMac), await talk(fly, onFly));
+	for (const pi of [mac, fly]) {
+		assert.equal((await sessions(pi)).filter(({ name }) => name.startsWith("Rotated")).length, 1);
 	}
 });

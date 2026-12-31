@@ -39,15 +39,21 @@ const TAG = 16;
 
 export class Streams {
 	readonly #base: string;
-	readonly #headers: Record<string, string>;
-	readonly #key: Buffer;
+	readonly #headers: Record<string, string> = {};
+	#key!: Buffer;
 	readonly #bell: Bell;
 
 	constructor({ url, token, key }: StreamSettings) {
 		this.#base = url.replace(/\/+$/, "");
-		this.#headers = { authorization: `Bearer ${token}` };
-		this.#key = createHash("sha256").update(key).digest();
+		this.use({ token, key });
 		this.#bell = new Bell(this.#base, this.#headers);
+	}
+
+	/** Goes on with another token and key: they were changed. */
+	use({ token, key }: Pick<StreamSettings, "token" | "key">): void {
+		// The same object: the line that rings has it too.
+		this.#headers.authorization = `Bearer ${token}`;
+		this.#key = createHash("sha256").update(key).digest();
 	}
 
 	/** Makes the log `name` if it isn't there. */

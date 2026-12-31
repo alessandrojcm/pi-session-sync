@@ -55,7 +55,7 @@ import { ALIVE_MS } from "./slots.ts";
 import { States } from "./states.ts";
 import type { Known, PublishedStates, State } from "./states.ts";
 import { activity, bring, entryOf, replace, sentOf, snapshot, swap } from "./store-file.ts";
-import { Streams } from "./streams.ts";
+import { StreamError, Streams } from "./streams.ts";
 import { Texts } from "./texts.ts";
 import { decide, lineage } from "./versions.ts";
 import type { Head, Link, Place, SyncedModel } from "./versions.ts";
@@ -91,12 +91,10 @@ export default defineFacet((host) => {
 		const runtime = self.registry(ServerRuntime);
 		self.onLive(async (ctx) => {
 			// Not set up on this Pi: nothing to do until its file is there.
-			let found = await settingsIn(runtime.value.home);
-			while (found === undefined) {
-				await sleep(LOOK_MS, ctx);
-				found = await settingsIn(runtime.value.home);
+			const settings = await settingsOnce(runtime.value.home, ctx);
+			if (settings === undefined) {
+				return;
 			}
-			const settings = found;
 			const sync = new Sync(runtime.value, settings, desk);
 			await sync.open();
 			void sync.incoming.run(ctx).catch((error: unknown) => {
@@ -113,6 +111,10 @@ export default defineFacet((host) => {
 					if (ctx.abortSignal?.aborted) {
 						return;
 					}
+					// Not let in: the token was changed, and the key maybe with it.
+					if (error instanceof StreamError && error.status === 401 && (await sync.renew())) {
+						continue;
+					}
 					// Said once: a laptop offline all night is no news.
 					if (!away) {
 						reportError("session-sync: the stream service is out of reach; trying again", error, ctx);
@@ -128,6 +130,27 @@ export default defineFacet((host) => {
 		});
 	});
 });
+
+/** The settings, once there are any: the file may come later, and so may the program that has the secrets. */
+async function settingsOnce(home: string, ctx: Context): Promise<Settings | undefined> {
+	let failed = false;
+	while (!ctx.abortSignal?.aborted) {
+		try {
+			const found = await settingsIn(home);
+			if (found !== undefined) {
+				return found;
+			}
+			await sleep(LOOK_MS, ctx);
+		} catch (error) {
+			if (!failed) {
+				reportError("session-sync: the settings can't be read; trying again", error, ctx);
+			}
+			failed = true;
+			await sleep(AWAY_MS, ctx);
+		}
+	}
+	return undefined;
+}
 
 type Live = { readonly session: SessionId; readonly title: string; readonly parent: WorkspaceId };
 
@@ -158,6 +181,8 @@ class Sync {
 	/** By name, the other Pi's turn this one went on without, still to be told. */
 	readonly #leaving = new Map<string, string>();
 	readonly #claims: Claims;
+	readonly #streams: Streams;
+	#token: string;
 	/** The other Pi's turns. */
 	readonly incoming: Incoming;
 	#wake: () => void = () => {};
@@ -168,6 +193,8 @@ class Sync {
 		this.#runtime = runtime;
 		this.#settings = settings;
 		const streams = new Streams(settings.streams);
+		this.#streams = streams;
+		this.#token = settings.streams.token;
 		this.#shared = new Shared(streams);
 		this.#claims = new Claims(streams, settings.device);
 		this.#links = new Links(join(runtime.dataDir, "session-sync.json"));
@@ -210,6 +237,18 @@ class Sync {
 			this.#holding.add(session);
 			this.wake();
 		};
+	}
+
+	/** Reads the token and the key again; whether there is another token. */
+	async renew(): Promise<boolean> {
+		const found = await settingsIn(this.#runtime.home).catch(() => undefined);
+		if (found === undefined || found.streams.token === this.#token) {
+			return false;
+		}
+		this.#token = found.streams.token;
+		this.#streams.use(found.streams);
+		this.#desk.use(found.streams);
+		return true;
 	}
 
 	/** Lets the next pass begin now. */

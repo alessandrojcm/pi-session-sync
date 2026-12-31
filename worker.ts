@@ -27,7 +27,14 @@ export default defineFacet((host) => {
 				() => {},
 			);
 			let turns: Turns | undefined;
-			const working = async () => harness.value?.active.value === true || (await activity(file)).working;
+			let streams: Streams | undefined;
+			const working = async () => {
+				// Asked before each send: the token and the key may have changed in the middle of a turn.
+				if (outgoing.to.value !== null) {
+					streams?.use(outgoing.to.value);
+				}
+				return harness.value?.active.value === true || (await activity(file)).working;
+			};
 			try {
 				while (!ctx.abortSignal?.aborted) {
 					const changed = new Promise<void>((resolve) => {
@@ -36,9 +43,11 @@ export default defineFacet((host) => {
 					});
 					const to = outgoing.to.value;
 					if (to !== null && (await working())) {
+						streams ??= new Streams(to);
+						streams.use(to);
 						turns ??= new Turns({
 							store,
-							streams: new Streams(to),
+							streams,
 							device: to.device,
 							session,
 							dir,
