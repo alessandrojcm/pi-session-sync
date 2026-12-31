@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { int, obj, opt, str } from "@earendil-works/pi-roam/v1";
 import type { Static } from "@earendil-works/pi-roam/v1";
 import { checkValue } from "@earendil-works/pi-roam/v1/server";
+import { missing } from "./store-file.ts";
 
 /** A Pi's name: one path segment of its streams. */
 const Device = str({ min: 1, max: 40, pattern: "^[a-z0-9][a-z0-9-]*$" });
@@ -34,8 +35,8 @@ export type Settings = Static<typeof Settings>;
 /** The settings of the Pi whose user's home is `home`; `undefined` without the file; a wrong one throws. */
 export async function settingsIn(home: string): Promise<Settings | undefined> {
 	const file = join(home, ".config", "pi", "session-sync.json");
-	const text = await readFile(file, "utf8").catch((error: NodeJS.ErrnoException) => {
-		if (error.code === "ENOENT") {
+	const text = await readFile(file, "utf8").catch((error: unknown) => {
+		if (missing(error)) {
 			return undefined;
 		}
 		throw error;

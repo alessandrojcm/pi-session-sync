@@ -1,4 +1,6 @@
 // Two real Pi servers with the plugin, syncing through one stream service by themselves, for tests that only act and wait.
+import { setTimeout as sleep } from "node:timers/promises";
+import { once } from "node:events";
 import { mkdir, writeFile } from "node:fs/promises";
 import { createServer, request } from "node:http";
 import type { Server } from "node:http";
@@ -220,7 +222,7 @@ class Line {
 	}
 
 	async open(): Promise<this> {
-		await new Promise<void>((resolve) => this.#server.listen(0, "127.0.0.1", resolve));
+		await once(this.#server.listen(0, "127.0.0.1"), "listening");
 		this.address = `http://127.0.0.1:${(this.#server.address() as { port: number }).port}`;
 		return this;
 	}
@@ -355,7 +357,7 @@ const talkOnce = (pi: Pi, session: SessionId, text?: string): Promise<Array<stri
 
 export async function eventually<T>(look: () => Promise<T>, done: (value: T) => boolean, what: string): Promise<T> {
 	let last: T | undefined;
-	for (const end = Date.now() + 30_000; Date.now() < end; await new Promise((resolve) => setTimeout(resolve, 100))) {
+	for (const end = Date.now() + 30_000; Date.now() < end; await sleep(100)) {
 		last = await look();
 		if (done(last)) {
 			return last;
@@ -386,6 +388,6 @@ let written = 0;
 export const settle = async () => {
 	written = Date.now();
 	while (Date.now() - written < QUIET_MS) {
-		await new Promise((resolve) => setTimeout(resolve, 100));
+		await sleep(100);
 	}
 };

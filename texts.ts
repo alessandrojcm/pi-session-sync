@@ -4,6 +4,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { missing } from "./store-file.ts";
 
 export const hashOf = (text: string): string => createHash("sha256").update(text).digest("hex");
 
@@ -27,8 +28,8 @@ export class Texts {
 	}
 
 	async get(hash: string): Promise<string | undefined> {
-		return readFile(join(this.#directory, hash), "utf8").catch((error: NodeJS.ErrnoException) => {
-			if (error.code === "ENOENT") {
+		return readFile(join(this.#directory, hash), "utf8").catch((error: unknown) => {
+			if (missing(error)) {
 				return undefined;
 			}
 			throw error;

@@ -34,9 +34,9 @@ export default defineFacet((host, self) => {
 			try {
 				watch.start(async () => look());
 				look();
-				await new Promise<void>((resolve) =>
-					ctx.abortSignal?.addEventListener("abort", () => resolve(), { once: true }),
-				);
+				await new Promise<void>((resolve) => {
+					ctx.abortSignal?.addEventListener("abort", () => resolve(), { once: true });
+				});
 			} finally {
 				await watch.stop();
 			}

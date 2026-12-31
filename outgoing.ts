@@ -95,6 +95,7 @@ export class Turns {
 				if (!failed) {
 					reportError("session-sync: a turn isn't sent; trying again", error, context);
 				}
+				// oxlint-disable-next-line no-useless-assignment -- read when the next round fails too: said once.
 				failed = true;
 				// The service was away: a turn nobody could follow needs no end.
 				if (!goes) {
@@ -168,7 +169,7 @@ export class Turns {
 				pieces.push(piece);
 			}
 			const bytes = Buffer.concat(pieces);
-			let packed: { data: string } | { blob: string } = { data: "" };
+			let packed: { data: string } | { blob: string };
 			if (bytes.length <= INLINE) {
 				packed = { data: bytes.toString("base64") };
 			} else {

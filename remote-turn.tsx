@@ -107,7 +107,7 @@ function Remote({
 							<div className={styles.note}>
 								{turn === null ? null : t(offline ? "queuedOffline" : "queued")}
 								<Button
-									onClick={() => action.run((ctx) => held.plain.takeBack({ id }, ctx))}
+									onClick={() => void action.run((ctx) => held.plain.takeBack({ id }, ctx))}
 									density="compact"
 									hierarchy="tertiary"
 								>
@@ -124,7 +124,7 @@ function Remote({
 					<span>{t(turn.state === "working" ? turn.doing : turn.state, turn.device)}</span>
 					{offline ? (
 						<Button
-							onClick={() => action.run((ctx) => held.plain.goOn(ctx))}
+							onClick={() => void action.run((ctx) => held.plain.goOn(ctx))}
 							pending={action.pending}
 							hierarchy="secondary"
 							title={t("goOnHint")}

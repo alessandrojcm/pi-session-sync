@@ -99,7 +99,7 @@ export default defineFacet((host) => {
 			const settings = found;
 			const sync = new Sync(runtime.value, settings, desk);
 			await sync.open();
-			void sync.incoming.run(ctx).catch((error) => {
+			void sync.incoming.run(ctx).catch((error: unknown) => {
 				if (!ctx.abortSignal?.aborted) {
 					reportError("session-sync: the other Pi's turns can't be followed", error, ctx);
 				}
@@ -337,8 +337,11 @@ class Sync {
 		const ends = signal === null ? over.signal : AbortSignal.any([signal, over.signal]);
 		const news = (async () => {
 			// An answer without news only means that the service let go of the request.
-			while (!ends.aborted && !(await this.#shared.news(this.#settings.peer, ends))) {}
-		})().catch(() => new Promise<void>((resolve) => ends.addEventListener("abort", () => resolve())));
+			let came = false;
+			while (!ends.aborted && !came) {
+				came = await this.#shared.news(this.#settings.peer, ends);
+			}
+		})().catch(() => aborted(ends));
 		try {
 			const woken = new Promise<void>((resolve) => {
 				this.#wake = resolve;
@@ -447,7 +450,7 @@ class Sync {
 		const mine = this.#states.all();
 		await shared.publishStates(device, mine, context);
 		// Gone on both, and deleted on one: its transcript leaves the folder too.
-		for (const [name, link] of [...this.#links.entries()]) {
+		for (const [name, link] of Array.from(this.#links.entries())) {
 			const [here, there] = [mine[`session:${name}`], theirs[`session:${name}`]];
 			if (link.cleared || here?.alive !== false || there?.alive !== false) {
 				continue;
@@ -1027,6 +1030,16 @@ async function releaseOf(entry: string): Promise<string> {
 		}
 	}
 	throw new Error("session-sync: Pi Roam's release is unknown");
+}
+
+/** Until `signal` aborts. */
+function aborted(signal: AbortSignal): Promise<void> {
+	return new Promise((resolve) => {
+		if (signal.aborted) {
+			resolve();
+		}
+		signal.addEventListener("abort", () => resolve(), { once: true });
+	});
 }
 
 /** A context that ends after `ms`. */

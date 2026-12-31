@@ -118,11 +118,16 @@ export async function replace(file: string, body: Uint8Array, entry: number): Pr
 async function exists(file: string): Promise<boolean> {
 	return stat(file).then(
 		() => true,
-		(error: NodeJS.ErrnoException) => {
-			if (error.code === "ENOENT") {
+		(error: unknown) => {
+			if (missing(error)) {
 				return false;
 			}
 			throw error;
 		},
 	);
+}
+
+/** Whether `error` says that a file isn't there. */
+export function missing(error: unknown): boolean {
+	return error instanceof Error && "code" in error && error.code === "ENOENT";
 }

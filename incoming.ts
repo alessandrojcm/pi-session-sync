@@ -142,7 +142,7 @@ export class Incoming {
 					this.#ended();
 				}
 			})
-			.catch((error) => {
+			.catch((error: unknown) => {
 				if (!context.abortSignal?.aborted) {
 					reportError(
 						"session-sync: a turn of the other Pi can't be shown; it comes once it ended",
@@ -327,6 +327,7 @@ async function lines<T>(
 	let cursor: string | undefined;
 	let failed = false;
 	while (!signal.aborted) {
+		let items: ReadonlyArray<T>;
 		try {
 			const page =
 				next === undefined
@@ -338,34 +339,25 @@ async function lines<T>(
 				await streams.appears(name, AGAIN_MS, signal);
 				continue;
 			}
-			// Taken before it counts as read: what fails to be taken ends the following.
-			if (page.items.length > 0) {
-				await take(page.items).catch((error) => {
-					throw new Taken(error);
-				});
-			}
+			items = page.items;
 			next = page.next;
-			cursor = "cursor" in page ? (page.cursor as string | undefined) : undefined;
+			cursor = page.cursor;
 		} catch (error) {
 			if (signal.aborted) {
 				return;
 			}
-			if (error instanceof Taken) {
-				throw error.cause;
-			}
 			if (!failed) {
 				reportError("session-sync: the stream service is out of reach; trying again", error, context);
 			}
+			// oxlint-disable-next-line no-useless-assignment -- read when the next round fails too: said once.
 			failed = true;
 			await rest(AGAIN_MS, signal);
+			continue;
 		}
-	}
-}
-
-/** What `take` threw, told apart from a service out of reach. */
-class Taken extends Error {
-	constructor(cause: unknown) {
-		super("session-sync: not taken", { cause });
+		// Outside the try: what fails to be taken ends the following, unlike a service out of reach.
+		if (items.length > 0) {
+			await take(items);
+		}
 	}
 }
 

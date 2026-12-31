@@ -84,7 +84,8 @@ export class Bell {
 		}
 		const names = name === undefined ? [...this.#waiting.keys()] : [name];
 		for (const each of names) {
-			for (const done of [...(this.#waiting.get(each) ?? [])]) {
+			// A copy: each takes itself out of the set.
+			for (const done of Array.from(this.#waiting.get(each) ?? [])) {
 				done();
 			}
 		}

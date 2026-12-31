@@ -59,7 +59,9 @@ export class Claims {
 			if (lines.length > LONG && holder(lines, Date.now()) === undefined) {
 				await this.#streams.remove(log(name), signal);
 			}
-		} catch {}
+		} catch {
+			// Not told: it lapses.
+		}
 	}
 }
 

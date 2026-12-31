@@ -68,7 +68,7 @@ export type Link = {
 };
 
 /** What to do with a session both Pis may have. */
-export type Step = "nothing" | "publish" | "pull" | "acknowledge" | "split";
+export type Step = "nothing" | "publish" | "pull" | "split";
 
 /** How many earlier versions a head names. */
 const KEPT = 200;

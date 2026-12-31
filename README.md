@@ -97,7 +97,8 @@ be synced as a new one.
 
 ```sh
 npm install --ignore-scripts
-npm run check
+npm run format
+npm run check                         # types, oxfmt, oxlint (oxlint.config.ts says which rules are off, and why)
 npm test                              # two real Pis against the protocol's reference server
 PI_ROAM_BROWSER_TESTS=1 npm test      # the page too, in a real browser
 STREAMS=http://127.0.0.1:8787 npm test   # against service/, run by `npx wrangler dev` with TOKEN=test in .dev.vars

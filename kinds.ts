@@ -267,7 +267,7 @@ const servers: SyncedThings = {
 	},
 	merge: (base, mine, theirs, prefer) => ({
 		body: textOf(
-			valueMerged(base === undefined ? undefined : JSON.parse(base), serverOf(mine), serverOf(theirs), prefer),
+			valueMerged(base === undefined ? undefined : serverOf(base), serverOf(mine), serverOf(theirs), prefer),
 		),
 		lost: false,
 	}),

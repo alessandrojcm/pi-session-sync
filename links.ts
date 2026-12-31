@@ -6,6 +6,7 @@ import { randomBytes } from "node:crypto";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import type { Link } from "./versions.ts";
+import { missing } from "./store-file.ts";
 
 export class JsonFile<T> {
 	readonly #file: string;
@@ -20,8 +21,8 @@ export class JsonFile<T> {
 		if (this.#items !== undefined) {
 			return;
 		}
-		const text = await readFile(this.#file, "utf8").catch((error: NodeJS.ErrnoException) => {
-			if (error.code === "ENOENT") {
+		const text = await readFile(this.#file, "utf8").catch((error: unknown) => {
+			if (missing(error)) {
 				return "{}";
 			}
 			throw error;

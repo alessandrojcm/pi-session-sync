@@ -214,10 +214,16 @@ export class Carried {
 			places: await this.#machines(places, known?.places, context),
 			outputs: Object.fromEntries(
 				await Promise.all(
-					Object.entries(outputs).map(async ([key, output]) => [
-						key,
-						{ ...output, files: await this.#places(output.files.map(atOf), known?.outputs[key]?.files, context) },
-					]),
+					Object.entries(outputs).map(
+						async ([key, output]) =>
+							[
+								key,
+								{
+									...output,
+									files: await this.#places(output.files.map(atOf), known?.outputs[key]?.files, context),
+								},
+							] as const,
+					),
 				),
 			),
 		};

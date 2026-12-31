@@ -1,4 +1,5 @@
 // Sessions and projects kept the same by two real Pis: the test only talks and waits.
+import { setTimeout as sleep } from "node:timers/promises";
 import assert from "node:assert/strict";
 import { mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -69,7 +70,7 @@ it("stays one session when it is renamed on one Pi while it goes on on the other
 			const rename = as(pi, async (ctx) =>
 				withTicks(await ctx.get(Workspace, { workspace: session }), "rename")!.setName({ name: title }, ctx),
 			);
-			await new Promise((resolve) => setTimeout(resolve, wait));
+			await sleep(wait);
 			await Promise.all([rename, talk(other, its, `during ${title}`)]);
 			await named(other, title);
 			await heard(pi, session, `during ${title}`);
@@ -89,7 +90,9 @@ it("keeps both versions, on both Pis, when both went on at once", async () => {
 	for (const pi of [fly, mac]) {
 		const all = await sessions(pi);
 		assert.equal(all.length, 2, JSON.stringify(all));
-		const said = (await Promise.all(all.map(({ id }) => talk(pi, id)))).map((texts) => texts.at(-2)).sort();
+		const said = (await Promise.all(all.map(({ id }) => talk(pi, id))))
+			.map((texts) => texts.at(-2) ?? "")
+			.toSorted((a, b) => a.localeCompare(b));
 		assert.deepEqual(said, ["split, on fly", "split, on mac"], JSON.stringify(all));
 	}
 	assert.deepEqual(
@@ -140,13 +143,14 @@ it("brings a project to the other Pi with its sessions in it, both working in on
 	}
 	for (const pi of [mac, fly]) {
 		for (const { id, name } of await sessions(pi)) {
-			if (["Shop 2", "Twin"].includes(name))
+			if (["Shop 2", "Twin"].includes(name)) {
 				await as(pi, async (ctx) =>
 					withTicks(await ctx.get(Workspace, { workspace: pi.root }), "move")!.removeWorkspace(
 						{ workspace: id as string as WorkspaceId },
 						ctx,
 					),
 				);
+			}
 		}
 	}
 });

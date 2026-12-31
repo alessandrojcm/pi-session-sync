@@ -10,7 +10,12 @@ import { Bell } from "./bell.ts";
 export type StreamSettings = { readonly url: string; readonly token: string; readonly key: string };
 
 /** What a read found, and where the next one goes on; `value` items in the order they were appended. */
-export type Page<T> = { readonly items: ReadonlyArray<T>; readonly next: string };
+export type Page<T> = {
+	readonly items: ReadonlyArray<T>;
+	readonly next: string;
+	/** For the next long poll. */
+	readonly cursor?: string | undefined;
+};
 
 /** The service answered something else than asked for. */
 export class StreamError extends Error {
@@ -91,7 +96,7 @@ export class Streams {
 		from: string,
 		cursor: string | undefined,
 		signal: AbortSignal,
-	): Promise<(Page<T> & { readonly cursor?: string | undefined }) | undefined> {
+	): Promise<Page<T> | undefined> {
 		if (await this.#bell.up()) {
 			const over = new AbortController();
 			const ends = AbortSignal.any([signal, over.signal, AbortSignal.timeout(RUNG_MS)]);
