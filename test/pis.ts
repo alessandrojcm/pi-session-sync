@@ -357,7 +357,9 @@ const talkOnce = (pi: Pi, session: SessionId, text?: string): Promise<Array<stri
 
 export async function eventually<T>(look: () => Promise<T>, done: (value: T) => boolean, what: string): Promise<T> {
 	let last: T | undefined;
-	for (const end = Date.now() + 30_000; Date.now() < end; await sleep(100)) {
+	// By looks, not by the clock: that goes on while the machine sleeps, and the Pis don't.
+	for (let looks = 0; looks < 300; looks++) {
+		await sleep(looks === 0 ? 0 : 100);
 		last = await look();
 		if (done(last)) {
 			return last;

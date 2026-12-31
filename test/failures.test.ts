@@ -55,6 +55,8 @@ const both = async (name: string) => {
 
 it("goes on here without a turn that isn't over, which the other Pi drops", async () => {
 	const { onMac, onFly } = await both("Apart");
+	// The mac's turn is not over before it hears that fly went on.
+	await writeFile(join((await folderOf(mac, onMac))!, "slow"), "");
 	void talk(mac, onMac, "said on the mac").catch(() => {});
 	await becomes(fly, onFly, "working");
 	await as(fly, async (ctx) => {
