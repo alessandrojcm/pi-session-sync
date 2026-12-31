@@ -8,6 +8,7 @@ import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { promisify } from "node:util";
 import { gunzip, gzip } from "node:zlib";
+import { missing } from "./missing.ts";
 import type { Sent } from "./slots.ts";
 
 /** Where a session's worker keeps what it sent, beside the store. */
@@ -125,9 +126,4 @@ async function exists(file: string): Promise<boolean> {
 			throw error;
 		},
 	);
-}
-
-/** Whether `error` says that a file isn't there. */
-export function missing(error: unknown): boolean {
-	return error instanceof Error && "code" in error && error.code === "ENOENT";
 }

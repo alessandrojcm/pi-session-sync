@@ -6,7 +6,7 @@ import { randomBytes } from "node:crypto";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import type { Link } from "./versions.ts";
-import { missing } from "./store-file.ts";
+import { missing } from "./missing.ts";
 
 export class JsonFile<T> {
 	readonly #file: string;

@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { int, obj, opt, str } from "@earendil-works/pi-roam/v1";
 import type { Static } from "@earendil-works/pi-roam/v1";
 import { checkValue } from "@earendil-works/pi-roam/v1/server";
-import { missing } from "./store-file.ts";
+import { missing } from "./missing.ts";
 
 /** A Pi's name: one path segment of its streams. */
 const Device = str({ min: 1, max: 40, pattern: "^[a-z0-9][a-z0-9-]*$" });

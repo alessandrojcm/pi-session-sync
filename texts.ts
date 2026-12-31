@@ -4,7 +4,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { missing } from "./store-file.ts";
+import { missing } from "./missing.ts";
 
 export const hashOf = (text: string): string => createHash("sha256").update(text).digest("hex");
 
