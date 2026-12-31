@@ -5,7 +5,21 @@ import { uuidv7 } from "@earendil-works/pi-roam/v1";
 import type { SessionId } from "@earendil-works/pi-roam/v1";
 import { OtherPi } from "../contract.ts";
 import type { Turn } from "../contract.ts";
-import { as, begin, end, eventually, fly, heard, mac, make, named, sessions, settle, talk } from "./pis.ts";
+import {
+	as,
+	attentionOf,
+	begin,
+	end,
+	eventually,
+	fly,
+	heard,
+	mac,
+	make,
+	named,
+	sessions,
+	settle,
+	talk,
+} from "./pis.ts";
 import type { Pi } from "./pis.ts";
 
 const slow = (seconds: number) => `\u0001call bash ${JSON.stringify({ command: `sleep ${seconds}; echo slept` })}`;
@@ -80,4 +94,24 @@ it("goes on, on the Pi it was said on, with what was said while the other one wo
 	assert.deepEqual(await heard(fly, onFly, "mac answer 1"), said);
 	assert.deepEqual([(await sessions(mac)).length, (await sessions(fly)).length], [1, 1]);
 	assert.deepEqual([mac.t.errors, fly.t.errors], [[], []]);
+});
+
+it("marks the session as working in the other Pi's sidebar too, until the turn ended", async () => {
+	await settle();
+	assert.equal(await attentionOf(fly, onFly), "none");
+	const turn = talk(mac, onMac, "marked");
+	for (const [state, what] of [
+		["working", "the mark on fly"],
+		["none", "no mark on fly"],
+	]) {
+		await eventually(
+			() => attentionOf(fly, onFly),
+			(attention) => attention === state,
+			what,
+		);
+	}
+	await turn;
+	await heard(fly, onFly, "marked");
+	await settle();
+	assert.deepEqual([await attentionOf(mac, onMac), await attentionOf(fly, onFly)], ["none", "none"]);
 });

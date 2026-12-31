@@ -1,6 +1,6 @@
 {
 	"name": "pi-session-sync",
-	"version": "0.7.1",
+	"version": "0.7.2",
 	"description": "Keeps sessions, with their threads and documents, and projects the same on two of your Pis, as they happen.",
 	"keywords": [
 		"pi-roam-plugin"

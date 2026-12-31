@@ -51,6 +51,7 @@ import { serveOtherPi, serveOutgoing } from "./served.ts";
 import { settingsIn } from "./settings.ts";
 import type { Settings } from "./settings.ts";
 import { Shared } from "./shared.ts";
+import { Marks } from "./marks.ts";
 import { ALIVE_MS } from "./slots.ts";
 import { States } from "./states.ts";
 import type { Known, PublishedStates, State } from "./states.ts";
@@ -181,6 +182,7 @@ class Sync {
 	/** By name, the other Pi's turn this one went on without, still to be told. */
 	readonly #leaving = new Map<string, string>();
 	readonly #claims: Claims;
+	readonly #marks: Marks;
 	readonly #streams: Streams;
 	#token: string;
 	/** The other Pi's turns. */
@@ -190,6 +192,7 @@ class Sync {
 
 	constructor(runtime: ServerRuntime, settings: Settings, desk: Desk) {
 		this.#desk = desk;
+		this.#marks = new Marks(runtime);
 		this.#runtime = runtime;
 		this.#settings = settings;
 		const streams = new Streams(settings.streams);
@@ -208,7 +211,10 @@ class Sync {
 			aliveMs: settings.aliveMs ?? ALIVE_MS,
 			folder: join(runtime.dataDir, "session-sync-turns"),
 			here: (theirs) => this.#hereOf(theirs),
-			changed: (session, turn) => desk.turn(session, turn),
+			changed: (session, turn) => {
+				desk.turn(session, turn);
+				void this.#marks.set(session, turn !== null && turn.state !== "offline");
+			},
 			ended: () => this.wake(),
 		});
 		const file = <T>(name: string) => new JsonFile<T>(join(runtime.dataDir, name));
@@ -224,6 +230,10 @@ class Sync {
 	/** Ready to follow the other Pi, and to be asked by pages. */
 	async open(): Promise<void> {
 		await this.#links.load();
+		// Left as they were when this Pi stopped, or the plugin was loaded anew.
+		for (const [, { session }] of this.#links.entries()) {
+			void this.#marks.set(session, false);
+		}
 		await this.#desk.open(new JsonFile<Kept>(join(this.#runtime.dataDir, "session-sync-waiting.json")), {
 			device: this.#settings.device,
 			...this.#settings.streams,

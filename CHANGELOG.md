@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.7.2]
+
+- A session the other Pi works in has the working mark in the sidebar here too.
+
 ## [0.7.1]
 
 - The token and the key may come from a program, such as [fnox](https://fnox.jdx.dev), so no settings file holds them.

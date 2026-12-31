@@ -277,6 +277,13 @@ export async function changeSecrets(token: string, key: string): Promise<void> {
 	}
 }
 
+/** What the lists show of `session`: `working` is the sidebar's mark. */
+export const attentionOf = (pi: Pi, session: SessionId) =>
+	pi.t.host.root(
+		async (ctx) => (await (await ctx.get(Things, {})).factsOf({ rows: [session] }, ctx))[0]?.attention,
+		context,
+	);
+
 /** Cuts `devices` off from the service; what it answers joins them again. */
 export function cutOff(...devices: Array<"mac" | "fly">): () => void {
 	const cut = devices.map((device) => lines[device]!);
