@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.6.1]
+
+- Nothing new to see: checked with oxlint and Cloudflare's rules instead of Biome.
+
 ## [0.6.0]
 
 - A turn on one Pi shows on the other as it goes on: what was said, the answer as it is written, the tools that run.
