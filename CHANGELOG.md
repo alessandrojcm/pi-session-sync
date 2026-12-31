@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.7.0]
+
+- A document changed again right after the other Pi took the last change keeps the newer text. It went back to the
+  older one, and the newer went into a copy.
+- When both Pis changed one line of a document, the text that gives way is always kept in a copy, once.
+- A message sent just as the other Pi's turn ends can't begin a second turn beside another one any more.
+- An empty value (`null`) in a widget stays when both Pis changed the widget. Reordered pins and views stay in order.
+- A Pi that stopped in the middle of a sync goes on where it was, whatever was written since.
+- Found with models ([Tear](https://github.com/anomalyco/tear)), which are among the tests now.
+
 ## [0.6.1]
 
 - Nothing new to see: checked with oxlint and Cloudflare's rules instead of Biome.

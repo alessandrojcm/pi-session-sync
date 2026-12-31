@@ -14,7 +14,7 @@ type State = { holds: Array<Pi> };
 const pis = host<Record<Pi, { claims: Claims; line: Line }>, Act, boolean | null, null>({
 	open: () => {
 		const service = new Service();
-		// Long enough to be thrown away at the next good moment.
+		// Not the first turns of this session.
 		service.seed(
 			"claims/trip",
 			Array.from({ length: 500 }, (_, i) => ({ device: "mac", at: 0, holds: i % 2 === 0 })),

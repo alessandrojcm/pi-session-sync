@@ -20,8 +20,8 @@ function store(name: string, sql: string): string {
 	database.close();
 	return file;
 }
-const TABLES = `CREATE TABLE "pi.harness.durable:entries" (id INTEGER); CREATE TABLE "pi.harness.durable:tasks" (status TEXT);
-	CREATE TABLE "pi.harness.durable:submissions" (status TEXT); INSERT INTO "pi.harness.durable:entries" VALUES (7);`;
+const TABLES = `CREATE TABLE "pi.harness.durable:entries" (id INTEGER, record TEXT); CREATE TABLE "pi.harness.durable:tasks" (status TEXT);
+	CREATE TABLE "pi.harness.durable:submissions" (status TEXT); INSERT INTO "pi.harness.durable:entries" VALUES (7, '{}');`;
 
 it("counts a message accepted but not in the transcript yet as work", async () => {
 	const idle = store("idle", `${TABLES} INSERT INTO "pi.harness.durable:submissions" VALUES ('done');`);
@@ -40,7 +40,7 @@ it("tells a session just made from a release it doesn't know", async () => {
 
 it("replaces a store by a checked copy, keeping the old one, and refuses another", async () => {
 	const { body } = await snapshot(store("theirs", TABLES), join(folder, "scratch"));
-	const mine = store("mine/../mine.sqlite", TABLES.replace("(7)", "(3)"));
+	const mine = store("mine/../mine.sqlite", TABLES.replace("(7,", "(3,"));
 	await assert.rejects(replace(mine, body, 8), /not the one named/);
 	assert.equal((await activity(mine)).entry, 3);
 	await replace(mine, body, 7);

@@ -20,12 +20,6 @@ type Session = { id: string; title: string; said: Array<string> };
 type Published = { heads: Map<string, Head>; bodies: Map<string, Array<string>> };
 type Seen = Map<string, Head>;
 
-/**
- * Leaves out what was found and is not fixed yet, to look past it: a session written in between a stop and the next pass,
- * and a service that loses everything around a stop.
- */
-const KNOWN = process.env.KNOWN !== undefined;
-
 class Pi {
 	readonly sessions: Array<Session> = [];
 	readonly links = new Map<string, Link>();
@@ -51,7 +45,7 @@ class Pi {
 
 	/** One pass with what was seen; a session whose snapshot is gone by now is left for the next one. */
 	sync(): void {
-		for (const session of [...this.sessions]) {
+		for (const session of Array.from(this.sessions)) {
 			const name = [...this.links].find(([, link]) => link.session === session.id)?.[0] ?? this.#add(session.id);
 			this.#guard(() => this.#one(name, session, this.seen.get(name) ?? null));
 		}
@@ -75,17 +69,16 @@ class Pi {
 	}
 
 	/** What was under way when it stopped: finished, or forgotten. */
-	#settled(name: string, session: Session, theirs: Head | null): Link {
+	#settled(name: string, session: Session): Link {
 		const { doing, ...before } = this.links.get(name)!;
 		if (doing === undefined) {
 			return before;
 		}
 		if (doing.kind === "publish") {
-			const done = this.published.heads.get(name)?.version === doing.head.version;
-			this.#link(name, done ? { ...before, head: doing.head, entry: doing.entry } : before);
+			this.#link(name, { ...before, head: doing.head, entry: doing.entry });
 		} else {
-			const entry = session.said.length;
-			if (theirs !== null && entry === doing.head.entry && entry !== before.entry) {
+			const { head, last } = doing;
+			if (last !== undefined && session.said[head.entry - 1] === last) {
 				this.#acknowledge(name, session, doing.head);
 			} else {
 				this.#link(name, before);
@@ -111,14 +104,14 @@ class Pi {
 	}
 
 	#one(name: string, session: Session, theirs: Head | null): void {
-		const link = this.#settled(name, session, theirs);
+		const link = this.#settled(name, session);
 		const news = session.said.length > link.entry;
 		switch (decide({ mine: link.head, news, theirs, device: this.name, peer: this.other.name })) {
 			case "nothing":
 				if (link.head === null) {
 					return;
 				}
-				if (!this.published.heads.has(name)) {
+				if (this.published.heads.get(name)?.version !== link.head.version) {
 					this.#put(name, link.head, link.head.by === this.name ? session.said : undefined);
 				}
 				if (link.head.title !== session.title) {
@@ -134,7 +127,7 @@ class Pi {
 				const head = theirs!;
 				if (link.head === null || head.entry !== link.head.entry) {
 					const said = this.#body(name, head);
-					this.#link(name, { ...link, doing: { kind: "pull", head } });
+					this.#link(name, { ...link, doing: pulling(head, said) });
 					session.said = said;
 					this.#saved();
 				}
@@ -179,7 +172,7 @@ class Pi {
 		const session: Session = { id: this.world.id("session"), title: head.title, said: [] };
 		this.sessions.push(session);
 		this.#saved();
-		this.#link(name, { session: session.id, head: null, entry: 0, doing: { kind: "pull", head } });
+		this.#link(name, { session: session.id, head: null, entry: 0, doing: pulling(head, said) });
 		session.said = said;
 		this.#saved();
 		this.#acknowledge(name, session, head);
@@ -213,6 +206,8 @@ class Pi {
 	}
 }
 
+const pulling = (head: Head, said: Array<string>) => ({ kind: "pull", head, last: said.at(-1)! }) as const;
+
 class World {
 	#count = 0;
 	readonly pis: Record<Name, Pi> = { mac: new Pi("mac", this), fly: new Pi("fly", this) };
@@ -231,7 +226,7 @@ class World {
 
 	say(pi: Pi): void {
 		const session = pi.sessions.find(({ said }) => said.length > 0);
-		if (session === undefined || (KNOWN && [...pi.links.values()].some(({ doing }) => doing !== undefined))) {
+		if (session === undefined) {
 			return;
 		}
 		const words = `${pi.name} ${this.id("said")}`;
@@ -333,7 +328,7 @@ export default test<Act, null, { pis: typeof pis }>({
 				choice<Act>({ op: "sync", pi }, 3),
 				...[0, 1, 2, 3, 4].map((after) => choice<Act>({ op: "stop", pi, after })),
 			]),
-			...(KNOWN ? [] : [choice<Act>({ op: "lose" })]),
+			choice<Act>({ op: "lose" }),
 			choice<Act>({ op: "settle" }, 2),
 		];
 	},

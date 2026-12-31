@@ -99,7 +99,7 @@ it("puts two changes of a board together item by item", () => {
 	const mine = board(item("a", 1), item("d", 0), item("e", 0));
 	const theirs = board(item("a", 0), item("b", 2), item("c", 0), item("d", 2), item("f", 0));
 	const { body, lost } = KINDS.board.merge(base, mine, theirs, "theirs");
-	assert.equal(lost, false);
+	assert.equal(lost, undefined);
 	assert.deepEqual(
 		JSON.parse(body),
 		Object.fromEntries([item("a", 1), item("b", 2), item("d", 2), item("e", 0), item("f", 0)]),

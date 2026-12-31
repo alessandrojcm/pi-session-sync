@@ -32,8 +32,7 @@ const heldBy = async (files: Files) =>
 		await Promise.all(
 			files.paths().map(async (path) => {
 				const text = files.text(path);
-				const bytes =
-					text === undefined ? await files.bytes(path).catch((error: unknown) => String(error)) : undefined;
+				const bytes = text === undefined ? await files.bytes(path).catch(String) : undefined;
 				return [path, text ?? (typeof bytes === "string" ? bytes : "a blob")] as const;
 			}),
 		),

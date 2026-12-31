@@ -29,13 +29,20 @@ type Row = { readonly thing: ThingId; readonly kind: SyncedKind; readonly name: 
 export class Made {
 	readonly #runtime: ServerRuntime;
 	readonly #device: string;
+	readonly #peer: string;
 	readonly #texts: Texts;
 	readonly #kinds: ReadonlyArray<SyncedKind>;
 
 	/** `kinds`: what is synced at the places it is asked about. */
-	constructor(runtime: ServerRuntime, device: string, texts: Texts, kinds: ReadonlyArray<SyncedKind>) {
+	constructor(
+		runtime: ServerRuntime,
+		{ device, peer }: { readonly device: string; readonly peer: string },
+		texts: Texts,
+		kinds: ReadonlyArray<SyncedKind>,
+	) {
 		this.#runtime = runtime;
 		this.#device = device;
+		this.#peer = peer;
 		this.#texts = texts;
 		this.#kinds = kinds;
 	}
@@ -65,22 +72,30 @@ export class Made {
 	}
 
 	/**
-	 * Brings what `theirs` changed since `base` into the things here, as they are at this moment. Where both changed the
-	 * same, `prefer` says whose stays; a text of this Pi's that doesn't goes on in a copy.
+	 * Brings what `theirs` changed since `base` into the things here, as they are at this moment. What the other Pi `had`
+	 * and has no more was deleted there. Where both changed the
+	 * same, `prefer` says whose stays; a text that doesn't goes on in a copy, by a name that both Pis
+	 * would give it. Answers those copies.
 	 */
 	take(
 		workspace: WorkspaceId,
-		{ base, theirs, prefer }: { readonly base: AllMade; readonly theirs: AllMade; readonly prefer: Prefer },
+		{
+			base,
+			had = base,
+			theirs,
+			prefer,
+		}: { readonly base: AllMade; readonly had?: AllMade; readonly theirs: AllMade; readonly prefer: Prefer },
 		context: Context,
-	): Promise<void> {
+	): Promise<AllMade> {
 		return this.#root(async (root) => {
+			const copies: Record<string, SyncedThing> = {};
 			const rows = await this.#rows(workspace, root);
-			const { things } = await this.#named(workspace, rows, { ...base, ...theirs }, root);
+			const { things } = await this.#named(workspace, rows, { ...base, ...had, ...theirs }, root);
 			for (const [key, their] of Object.entries(theirs)) {
 				const row = rows.find(({ thing }) => thing === things.get(key));
-				await this.#one({ workspace, key, row, base: base[key], their, prefer }, root);
+				await this.#one({ workspace, key, row, base: base[key], their, prefer, copies }, root);
 			}
-			for (const [key, was] of Object.entries(base)) {
+			for (const [key, was] of Object.entries(had)) {
 				const row = rows.find(({ thing }) => thing === things.get(key));
 				if (theirs[key] !== undefined || row === undefined) {
 					continue;
@@ -91,10 +106,13 @@ export class Made {
 					continue;
 				}
 				const now = await this.#texts.put(body);
-				if (now === was.text && row.name === was.name) {
+				// As the other Pi had it when it deleted it.
+				const last = base[key] ?? was;
+				if (now === last.text && row.name === last.name) {
 					await (await root.get(Things, {})).remove({ thing: row.thing }, root);
 				}
 			}
+			return copies;
 		}, context);
 	}
 
@@ -106,10 +124,11 @@ export class Made {
 			readonly base: SyncedThing | undefined;
 			readonly their: SyncedThing;
 			readonly prefer: Prefer;
+			readonly copies: Record<string, SyncedThing>;
 		},
 		root: Ctx<PiRoamPrincipal>,
 	): Promise<void> {
-		const { workspace, key, row, base, their, prefer } = at;
+		const { workspace, key, row, base, their, prefer, copies } = at;
 		const kind = KINDS[their.kind];
 		// Another kind from a newer version of this plugin: left to it.
 		if (kind === undefined || !this.#kinds.includes(their.kind)) {
@@ -132,13 +151,16 @@ export class Made {
 				return;
 			}
 			const { body, lost } = kind.merge(base && (await this.#texts.get(base.text)), now, next, prefer);
-			if (lost) {
-				const name = `${row.name.slice(0, NAME_MAX - this.#device.length - 3)} (${this.#device})`;
-				await kind.make(
-					{ workspace, name, key: `${keyOf(workspace, key)}:${await this.#texts.put(now)}` },
-					now,
-					root,
-				);
+			if (lost !== undefined) {
+				const [device, dropped] = lost === "mine" ? [this.#device, now] : [this.#peer, next];
+				const name = `${row.name.slice(0, NAME_MAX - device.length - 3)} (${device})`;
+				const text = await this.#texts.put(dropped);
+				const copy = `${key}~${text.slice(0, 16)}`;
+				const there = kind.copy(await (await root.get(Things, {})).pi({}, root), keyOf(workspace, copy));
+				if (!(await this.#rows(workspace, root)).some((one) => one.thing === there)) {
+					await kind.make({ workspace, name, key: keyOf(workspace, copy) }, dropped, root);
+				}
+				copies[copy] = { kind: their.kind, name, text };
 			}
 			if (body !== now) {
 				await kind.write({ workspace, thing }, now, body, root);

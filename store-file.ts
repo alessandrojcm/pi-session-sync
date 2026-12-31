@@ -2,7 +2,7 @@
 // It reads three tables of Pi Roam's own by name (`entries`, `tasks`, `submissions`): a release that renames them fails every read here,
 // so nothing is published or replaced.
 
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { chmod, mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -74,15 +74,30 @@ export async function snapshot(
 	}
 }
 
-/**
- * Puts the snapshot `body` in the place of the store `file`, whose worker is stopped. The copy is checked before
- * anything is replaced, and the store it replaces is kept beside it as `before-sync.sqlite`, until the next one.
- */
-export async function replace(file: string, body: Uint8Array, entry: number): Promise<void> {
+/** The entry `entry` of the store `file` by its content; `undefined` when it has none of that number. */
+export async function entryOf(file: string, entry: number): Promise<string | undefined> {
+	if (!(await exists(file))) {
+		return undefined;
+	}
+	const store = new DatabaseSync(file, { readOnly: true, timeout: 2000 });
+	try {
+		const made = store.prepare("SELECT 1 FROM sqlite_master WHERE name = 'pi.harness.durable:entries'").get();
+		const row =
+			made && (store.prepare(`SELECT record FROM ${ENTRIES} WHERE id = ?`).get(entry) as { record: string });
+		return row && createHash("sha256").update(row.record).digest("hex");
+	} finally {
+		store.close();
+	}
+}
+
+const incomingOf = (file: string) => join(dirname(file), "incoming.sqlite");
+
+/** Puts the snapshot `body` beside the store `file` and checks it; its newest entry `entry` by its content. */
+export async function bring(file: string, body: Uint8Array, entry: number): Promise<string | undefined> {
 	const directory = dirname(file);
 	await mkdir(directory, { recursive: true, mode: 0o700 });
 	await chmod(directory, 0o700);
-	const incoming = join(directory, "incoming.sqlite");
+	const incoming = incomingOf(file);
 	await rm(incoming, { force: true });
 	await writeFile(incoming, await promisify(gunzip)(body), { mode: 0o600, flush: true });
 	const store = new DatabaseSync(incoming, { readOnly: true });
@@ -97,6 +112,16 @@ export async function replace(file: string, body: Uint8Array, entry: number): Pr
 	if ((await activity(incoming)).entry !== entry) {
 		throw new Error("session-sync: the copy received is not the one named");
 	}
+	return entryOf(incoming, entry);
+}
+
+/**
+ * Puts what `bring` checked in the place of the store `file`, whose worker is stopped. The store it replaces is kept
+ * beside it as `before-sync.sqlite`, until the next one.
+ */
+export async function swap(file: string): Promise<void> {
+	const directory = dirname(file);
+	const incoming = incomingOf(file);
 	if (await exists(file)) {
 		// What the log still holds goes into the file before it moves, or the copy kept would lack it.
 		const old = new DatabaseSync(file);
@@ -114,6 +139,12 @@ export async function replace(file: string, body: Uint8Array, entry: number): Pr
 	await rename(incoming, file);
 	// The stream its changes went to is the old store's (`outgoing.ts`).
 	await rm(join(directory, SENT), { recursive: true, force: true });
+}
+
+/** Both at once: `bring`, then `swap`. */
+export async function replace(file: string, body: Uint8Array, entry: number): Promise<void> {
+	await bring(file, body, entry);
+	await swap(file);
 }
 
 async function exists(file: string): Promise<boolean> {

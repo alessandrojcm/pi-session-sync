@@ -54,7 +54,7 @@ import { Shared } from "./shared.ts";
 import { ALIVE_MS } from "./slots.ts";
 import { States } from "./states.ts";
 import type { Known, PublishedStates, State } from "./states.ts";
-import { activity, replace, sentOf, snapshot } from "./store-file.ts";
+import { activity, bring, entryOf, replace, sentOf, snapshot, swap } from "./store-file.ts";
 import { Streams } from "./streams.ts";
 import { Texts } from "./texts.ts";
 import { decide, lineage } from "./versions.ts";
@@ -174,7 +174,7 @@ class Sync {
 		const projects = new JsonFile<ProjectLink>(join(runtime.dataDir, "session-sync-projects.json"));
 		this.#projects = new Projects(runtime, settings, projects);
 		this.#texts = new Texts(join(runtime.dataDir, "session-sync-texts"));
-		const made = (kinds: ReadonlyArray<SyncedKind>) => new Made(runtime, settings.device, this.#texts, kinds);
+		const made = (kinds: ReadonlyArray<SyncedKind>) => new Made(runtime, settings, this.#texts, kinds);
 		this.incoming = new Incoming({
 			streams,
 			peer: settings.peer,
@@ -526,7 +526,7 @@ class Sync {
 
 	/** One session this Pi has, against what the other Pi published of it. */
 	async #one(shared: Shared, name: string, live: Live, theirs: Head | null, context: Context): Promise<void> {
-		let link = await this.#settled(shared, name, theirs, context);
+		let link = await this.#settled(shared, name, context);
 		if (link.head !== null && theirs?.version === link.head.version) {
 			link = { ...link, ...agreedOn(link.head) };
 			await this.#links.set(name, link);
@@ -588,7 +588,7 @@ class Sync {
 	/** Publishes what both have again where the service has it no more, or a service that is new never had it. */
 	async #tellAgain(shared: Shared, name: string, live: Live, link: Link, context: Context): Promise<void> {
 		const { device } = this.#settings;
-		if (link.head === null || link.cleared || shared.head(device, name) !== null) {
+		if (link.head === null || link.cleared || shared.head(device, name)?.version === link.head.version) {
 			return;
 		}
 		if (link.head.by !== device) {
@@ -671,21 +671,20 @@ class Sync {
 	}
 
 	/** The link of `name`, what was under way when this Pi last stopped finished or forgotten. */
-	async #settled(shared: Shared, name: string, theirs: Head | null, context: Context): Promise<Link> {
+	async #settled(shared: Shared, name: string, context: Context): Promise<Link> {
 		const link = this.#links.get(name)!;
 		const { doing, ...before } = link;
 		if (doing === undefined) {
 			return link;
 		}
 		if (doing.kind === "publish") {
-			// Published if the folder says so; the link only missed it.
-			const there = shared.head(this.#settings.device, name);
-			const done = there?.version === doing.head.version;
-			await this.#links.set(name, done ? { ...before, head: doing.head, entry: doing.entry } : before);
+			// Published or not, it is this version now: `#tellAgain` publishes it where it isn't there.
+			await this.#links.set(name, { ...before, head: doing.head, entry: doing.entry });
 		} else {
-			// In place if the store is at the other's entry, which it was not when the pull began.
-			const { entry } = await activity(this.#file(link.session as SessionId));
-			if (theirs !== null && entry === doing.head.entry && entry !== link.entry) {
+			// In place if the other's newest entry is in the store, also when something was said here since.
+			const { head, last } = doing;
+			const here = last !== undefined && (await entryOf(this.#file(link.session as SessionId), head.entry)) === last;
+			if (here) {
 				const plan = await this.#merging(shared, name, link.session as SessionId, before, doing.head, context);
 				await this.#carried.register(plan, context);
 				await this.#carried.place(plan, context);
@@ -757,8 +756,9 @@ class Sync {
 				if (now.working || now.entry > link.entry) {
 					return;
 				}
-				await this.#links.set(name, { ...link, doing: { kind: "pull", head } });
-				await replace(file, body, head.entry);
+				const last = await bring(file, body, head.entry);
+				await this.#links.set(name, { ...link, doing: pulling(head, last) });
+				await swap(file);
 				// Before its worker runs again: it ends the work of a thread nobody registered here, and a message sent
 				// at once goes to the model.
 				await this.#carried.register(plan, context);
@@ -814,7 +814,9 @@ class Sync {
 		const plan = await this.#merging(shared, name, session, { session, head: null, entry: 0 }, head, context);
 		await runner.stop(session);
 		try {
-			await replace(this.#file(session), body, head.entry);
+			const last = await bring(this.#file(session), body, head.entry);
+			await this.#links.set(name, { session, head: null, entry: 0, parent, doing: pulling(head, last) });
+			await swap(this.#file(session));
 			await this.#carried.register(plan, context);
 			await this.#setModel(session, model, context);
 		} finally {
@@ -1046,6 +1048,9 @@ function aborted(signal: AbortSignal): Promise<void> {
 function timeLimit(ms: number): Context {
 	return withAbortSignal(AbortSignal.timeout(ms), BACKGROUND_CONTEXT);
 }
+
+const pulling = (head: Head, last: string | undefined) =>
+	({ kind: "pull", head, ...(last === undefined ? {} : { last }) }) as const;
 
 /** What a link keeps of a head both Pis have. */
 function agreedOn(head: Head) {

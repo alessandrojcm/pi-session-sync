@@ -83,6 +83,10 @@ function one<T>(base: T | undefined, mine: T, theirs: T): T {
 
 /** Every item both have or one added; one that either took away is gone. Theirs first, then this Pi's own. */
 function items<T>(base: ReadonlyArray<T>, mine: ReadonlyArray<T>, theirs: ReadonlyArray<T>): ReadonlyArray<T> {
+	// Their order too, which only one of them changed.
+	if (same(theirs, base) || same(mine, base)) {
+		return same(theirs, base) ? mine : theirs;
+	}
 	const [had, here, there] = [base, mine, theirs].map((list) => new Set(list.map(textOf))) as [
 		Set<string>,
 		Set<string>,
@@ -148,6 +152,9 @@ export function merged(base: Extras, mine: Extras, theirs: Extras): Extras {
 
 /** Custom views by their ids, in the other Pi's order. */
 function views(base: ReadonlyArray<SyncedView>, mine: ReadonlyArray<SyncedView>, theirs: ReadonlyArray<SyncedView>) {
+	if (same(theirs, base) || same(mine, base)) {
+		return same(theirs, base) ? mine : theirs;
+	}
 	const by = (list: ReadonlyArray<SyncedView>) => Object.fromEntries(list.map((view) => [view.id, view]));
 	return Object.values(fields(by(base), by(mine), by(theirs))).slice(0, VIEWS_KEPT);
 }

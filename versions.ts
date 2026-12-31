@@ -64,7 +64,12 @@ export type Link = {
 	/** What was being done when this was written: a Pi that stops in the middle finishes or forgets it at its next pass. */
 	readonly doing?:
 		| { readonly kind: "publish"; readonly head: Head; readonly entry: number }
-		| { readonly kind: "pull"; readonly head: Head };
+		| {
+				readonly kind: "pull";
+				readonly head: Head;
+				/** The newest entry of what comes, by its content: whether it came is told by that, never by a number. */
+				readonly last?: string;
+		  };
 };
 
 /** What to do with a session both Pis may have. */

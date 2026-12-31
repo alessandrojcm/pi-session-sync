@@ -10,6 +10,10 @@ import { valueMerged } from "../kinds.ts";
 import { together } from "../texts.ts";
 import { changed } from "../turn.ts";
 
+/** As a store gives it back. */
+// oxlint-disable-next-line unicorn/prefer-structured-clone -- through JSON, as the store does.
+const stored = (value: unknown) => structuredClone(JSON.parse(JSON.stringify(value)));
+
 const word = gen.constantFrom("a", "b", "ab", "");
 const json = gen.recursive<JsonValue>(
 	gen.oneOf(word, gen.int({ min: 0, max: 2 }), gen.constantFrom(null, true)),
@@ -27,8 +31,10 @@ propTest(
 	"applies a change of a store as Pi's own code does",
 	property(doc, doc, (before, after) => {
 		const ops = diffRevisions(before, after);
-		const [stored, start] = [JSON.parse(JSON.stringify(ops)), structuredClone(before)];
-		assert.deepEqual(changed(start, stored), apply(structuredClone(before) as never, ops as never));
+		assert.deepEqual(
+			changed(structuredClone(before), stored(ops)),
+			apply(structuredClone(before) as never, ops as never),
+		);
 	}),
 );
 
@@ -80,10 +86,7 @@ propTest(
 			}
 		}
 		const { ops, value } = change.prepare();
-		assert.deepEqual(
-			changed(structuredClone(before), JSON.parse(JSON.stringify(ops))),
-			JSON.parse(JSON.stringify(value)),
-		);
+		assert.deepEqual(changed(structuredClone(before), stored(ops)), stored(value));
 	}),
 );
 

@@ -18,8 +18,8 @@ export type SyncedKind = "document" | "widget" | "board" | "server";
 /** Whose value stays where both changed one: only one of the two Pis may say "mine", or they would swap for ever. */
 export type Prefer = "mine" | "theirs";
 
-/** Two changes as one body; `lost`: this Pi's change is not in it, and goes on in a copy. */
-export type Merged = { readonly body: string; readonly lost: boolean };
+/** Two changes as one body; `lost`: whose change is not in it, and goes on in a copy. */
+export type Merged = { readonly body: string; readonly lost?: Prefer };
 
 type At = { readonly workspace: WorkspaceId; readonly thing: ThingId };
 type Root = Ctx<PiRoamPrincipal>;
@@ -42,9 +42,9 @@ export type SyncedThings = {
 function textMerged(base: string | undefined, mine: string, theirs: string, prefer: Prefer, max: number): Merged {
 	const both = together(base, mine, theirs);
 	if (both !== undefined && Buffer.byteLength(both) <= max) {
-		return { body: both, lost: false };
+		return { body: both };
 	}
-	return prefer === "mine" ? { body: mine, lost: false } : { body: theirs, lost: true };
+	return prefer === "mine" ? { body: mine, lost: "theirs" } : { body: theirs, lost: "mine" };
 }
 
 /** The longest document and widget, in bytes: their own plugins' limits. */
@@ -118,7 +118,7 @@ const widgets: SyncedThings = {
 		const [old, a, b] = [base === undefined ? undefined : widgetOf(base), widgetOf(mine), widgetOf(theirs)];
 		const html = textMerged(old?.html, a.html, b.html, prefer, BYTES_MAX);
 		const state = valueMerged(old?.state, a.state, b.state, prefer) as State;
-		return { body: textOf({ html: html.body, state }), lost: html.lost };
+		return { body: textOf({ html: html.body, state }), ...(html.lost === undefined ? {} : { lost: html.lost }) };
 	},
 };
 
@@ -148,7 +148,9 @@ export function valueMerged(
 			const value = gone
 				? undefined
 				: a === undefined || b === undefined
-					? (a ?? b)
+					? a === undefined
+						? b
+						: a
 					: valueMerged(was, a, b, prefer);
 			if (value !== undefined) {
 				both[key] = value;
@@ -156,7 +158,9 @@ export function valueMerged(
 		}
 		return both;
 	}
-	return prefer === "mine" ? (mine ?? theirs) : (theirs ?? mine);
+	// `null` is a value like any other; only what isn't there gives way.
+	const [first, other] = prefer === "mine" ? [mine, theirs] : [theirs, mine];
+	return first === undefined ? other : first;
 }
 
 /** A board's items by id, as either Pi adds one: who drew it and its stacking position are each Pi's own. */
@@ -225,7 +229,7 @@ const boards: SyncedThings = {
 				both[id] = (one ?? other)!;
 			}
 		}
-		return { body: textOf(both), lost: false };
+		return { body: textOf(both) };
 	},
 };
 
@@ -269,7 +273,6 @@ const servers: SyncedThings = {
 		body: textOf(
 			valueMerged(base === undefined ? undefined : serverOf(base), serverOf(mine), serverOf(theirs), prefer),
 		),
-		lost: false,
 	}),
 };
 

@@ -5,7 +5,7 @@
 
 import type { Context } from "@earendil-works/pi-roam/v1";
 import { Files } from "./files.ts";
-import type { PublishedPlaces } from "./places.ts";
+import type { PlaceVersions, PublishedPlaces } from "./places.ts";
 import type { PublishedStates } from "./states.ts";
 import type { Streams } from "./streams.ts";
 import type { Texts } from "./texts.ts";
@@ -13,6 +13,7 @@ import type { Head, ProjectHead } from "./versions.ts";
 
 const PROJECTS = "projects.json";
 const PLACES = "places.json";
+const PLACE_VERSIONS = "place-versions.json";
 const PLACE_TEXTS = "places";
 const STATES = "states.json";
 const SESSIONS = "sessions.json";
@@ -95,6 +96,11 @@ export class Shared {
 		return this.#json(device, PLACES, {});
 	}
 
+	/** Which versions these are. */
+	placeVersions(device: string): PlaceVersions {
+		return this.#json(device, PLACE_VERSIONS, {});
+	}
+
 	placeText(device: string, hash: string, context: Context): Promise<string> {
 		return this.#text(device, `${PLACE_TEXTS}/${hash}.txt`, context);
 	}
@@ -103,13 +109,15 @@ export class Shared {
 	async publishPlaces(
 		device: string,
 		places: PublishedPlaces,
+		versions: PlaceVersions,
 		texts: Pick<Texts, "get">,
 		context: Context,
 	): Promise<void> {
 		const hashes = Object.values(places).flatMap((things) => Object.values(things).map(({ text }) => text));
 		const lines = await this.#putTexts(device, PLACE_TEXTS, hashes, texts, context);
 		const gone = this.#others(device, PLACE_TEXTS, new Set(hashes.map((hash) => `${hash}.txt`)));
-		await this.#of(device).write({ ...lines, [PLACES]: JSON.stringify(places), ...gone }, context.abortSignal);
+		const told = { [PLACES]: JSON.stringify(places), [PLACE_VERSIONS]: JSON.stringify(versions) };
+		await this.#of(device).write({ ...lines, ...told, ...gone }, context.abortSignal);
 	}
 
 	/** Takes everything `device` published of `name` back: it was deleted. */

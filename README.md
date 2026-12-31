@@ -100,6 +100,7 @@ npm install --ignore-scripts
 npm run format
 npm run check                         # types, oxfmt, oxlint (oxlint.config.ts says which rules are off, and why)
 npm test                              # two real Pis against the protocol's reference server
+npm run test:models                   # any order of what both Pis do, stops and lost answers among it (needs Bun)
 PI_ROAM_BROWSER_TESTS=1 npm test      # the page too, in a real browser
 STREAMS=http://127.0.0.1:8787 npm test   # against service/, run by `npx wrangler dev` with TOKEN=test in .dev.vars
 ```

@@ -208,6 +208,50 @@ it("carries a session's MCP server by its address, never a program, and none of 
 	await remove(mac, mac.root, "Everywhere");
 });
 
+const notes = async (pi: Pi) =>
+	(await shown(pi, pi.root)).filter(([name]) => String(name).startsWith("Draft")).map((one) => one.join(": "));
+
+it("goes on with a document changed again right after the other Pi took the last change", async () => {
+	await put(mac, mac.root, "Draft", "document", "start");
+	await eventually(
+		() => notes(fly),
+		(all) => all.length === 1,
+		"the draft on fly",
+	);
+	await settle();
+	for (const round of [1, 2, 3]) {
+		await change(mac, mac.root, "Draft", () => `${round}, first`);
+		await eventually(
+			() => notes(fly),
+			(all) => all.includes(`Draft: ${round}, first`),
+			"the first change on fly",
+		);
+		await change(mac, mac.root, "Draft", () => `${round}, second`);
+		await eventually(
+			() => notes(fly),
+			(all) => all.includes(`Draft: ${round}, second`),
+			"the second change on fly",
+		);
+		await settle();
+		assert.deepEqual(
+			[await notes(mac), await notes(fly)],
+			[[`Draft: ${round}, second`], [`Draft: ${round}, second`]],
+		);
+	}
+});
+
+it("keeps both when both Pis changed one line, once, whichever finds out first", async () => {
+	await settle();
+	await Promise.all([
+		change(mac, mac.root, "Draft", () => "by the mac"),
+		change(fly, fly.root, "Draft", () => "by fly"),
+	]);
+	await settle();
+	await settle();
+	const both = ["Draft: by fly", "Draft (mac): by the mac"];
+	assert.deepEqual([await notes(mac), await notes(fly)], [both, both]);
+});
+
 it("stands still when nothing changes", async () => {
 	await settle();
 	const files = () =>
