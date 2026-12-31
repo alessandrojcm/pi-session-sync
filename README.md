@@ -44,6 +44,14 @@ be opened or pressed, and neither Pi has to be awake for the other: one that sle
 - Both Pis must run the same Pi Roam release and this version of the plugin: until they do, what the other one wrote
   waits.
 
+## Install
+
+It is an unofficial plugin for [Pi Roam](https://pi.dev), made for one person's two Pis. On each of them:
+
+```sh
+pi-roam plugin install git:github.com/alessandrojcm/pi-session-sync
+```
+
 ## Set up
 
 The service first, once: `service/` is a Cloudflare Worker with one Durable Object (`npx wrangler deploy` there, then
@@ -84,3 +92,15 @@ disk are here too.
 What each session, project and place last shared, and what is still there, is in the `session-sync*.json` files in the
 Pi's data directory. Don't delete them: every session would
 be synced as a new one.
+
+## Develop
+
+```sh
+npm install --ignore-scripts
+npm run check
+npm test                              # two real Pis against the protocol's reference server
+PI_ROAM_BROWSER_TESTS=1 npm test      # the page too, in a real browser
+STREAMS=http://127.0.0.1:8787 npm test   # against service/, run by `npx wrangler dev` with TOKEN=test in .dev.vars
+```
+
+Where the tests say that a file is "outside the plugin's root", keep `node_modules` outside this folder and link to it.

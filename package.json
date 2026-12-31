@@ -1,5 +1,5 @@
 {
-	"name": "alessandrojcm-session-sync",
+	"name": "pi-session-sync",
 	"version": "0.6.0",
 	"description": "Keeps sessions, with their threads and documents, and projects the same on two of your Pis, as they happen.",
 	"keywords": [
@@ -24,5 +24,6 @@
 		"format": "biome check --write .",
 		"check": "tsc -p . && biome check --error-on-warnings . && pi-roam plugin check .",
 		"test": "node --disable-warning=ExperimentalWarning --import @earendil-works/pi-roam/v1/testing/register --test --test-timeout=240000 \"test/*.test.ts\""
-	}
+	},
+	"repository": "github:alessandrojcm/pi-session-sync"
 }
